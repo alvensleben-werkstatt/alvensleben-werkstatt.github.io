@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#24493D"><link rel="icon" href="symbol.png"><link rel="apple-touch-icon" href="symbol.png"><link rel="manifest" href="manifest.webmanifest">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>try{if(localStorage.getItem('werkstatt-dunkel')==='1')document.documentElement.classList.add('dunkel')}catch(e){}</script>
+<script>try{if(/dunkel/.test(localStorage.getItem('werkstatt-farben')||(localStorage.getItem('werkstatt-dunkel')==='1'?'dunkel':matchMedia('(prefers-color-scheme:dark)').matches?'dunkel':'')))document.documentElement.classList.add('dunkel')}catch(e){}</script>
 <title>Stammdaten-Werkstatt</title>
 <style>
 :root{--grund:#F4F6F5;--flaeche:#fff;--tinte:#1D2B27;--leise:#56635E;--linie:#DCE3DF;--linie2:#E8EDEA;--gruen:#24594A;--gruen-dunkel:#1B4539;--gruen-hell:#E8F1ED;--gelb:#FCEFD9;--gelb-rand:#C98A2E;--gelb-text:#4A2B07;--rot:#A3342B;--rot-hell:#FDECEA;--rand:#A9B8B1;--hover:#F6F9F7;--gelb-feld:#FFFBF3;--fest:#F0F3F1;--gewaehlt:#E8F1ED;--neu-bg:#E4F1E8;--neu-text:#1E4D33;--braun:#7A4510;--rot-text:#8C2F2F;--gelb-hell:#FFF8EC;--gelb-linie:#EED9B4;--gelb-linie2:#E8B96A;--rot-linie:#E7B4AE;--blau-hell:#E4EEF6;--blau-text:#1F4E79;--grau-hell:#EDF1EF;--grau:#68746F;--alt:#6B5F57;--chip-text:#1E4236;--gruen-text:#24594A;--gruen-link:#24594A;--meldung:#1D2B27;--meldung-link:#A9DDC9;color-scheme:light}
@@ -626,8 +626,8 @@ function fehler(code, text) { var e = new Error(text); e.code = code; return e; 
 
 
 /* Stammdaten-Werkstatt – Telefonnummern und E-Mail: je Feld genau eine Angabe.
- * Der Knopf „Anrufen“ im Familienportal wählt, was im Feld steht. Zwei Nummern, „(0)“ oder
- * eine Durchwahl führen dort zu einer falschen Nummer. Reine Funktionen, mit Node getestet. */
+ * Zwei Nummern oder eine „(0)“ im Feld führen beim Anrufen zu einer falschen Nummer.
+ * Eine Durchwahl („x101“) ist erlaubt. Reine Funktionen, mit Node getestet. */
 
 var TEL_UNSICHTBAR = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 
@@ -653,11 +653,11 @@ function telefonPruefen(v, land) {
   if (sauber !== t) gruende.push('unsichtbare Zeichen');
   var ohne0 = neu.replace(/^((?:\+|00)[\d\s]*?)\s*\(0\)\s*/, '$1 ');
   if (ohne0 !== neu) { neu = ohne0; gruende.push('die „(0)“ wird sonst mitgewählt'); }
-  var ohneX = neu.replace(/\s*(?:x|ext\.?)\s*\d+$/i, '');
-  if (ohneX !== neu) { neu = ohneX; sicher = false; gruende.push('die Durchwahl am Ende wird sonst mitgewählt'); }
-  if (/[^\d+\/() .\-–]/.test(neu) || telZiffern(neu) < 6) return { grund: 'Das sieht nicht wie eine Telefonnummer aus.' };
+  /* Eine Durchwahl („x101“) darf bleiben: Das Familienportal wählt seit Version 99 nur die Hauptnummer. */
+  var haupt = neu.replace(/\s*(?:x|ext\.?)\s*\d+$/i, '');
+  if (/[^\d+\/() .\-–]/.test(haupt) || telZiffern(haupt) < 6) return { grund: 'Das sieht nicht wie eine Telefonnummer aus.' };
   if (!/^\(?(0|\+)/.test(neu)) {
-    if (/^(USA|Kanada)$/.test(String(land || '').trim()) && telZiffern(neu) === 10) { neu = '001 ' + neu; sicher = false; gruende.push('die Landesvorwahl fehlt'); }
+    if (/^(USA|Kanada)$/.test(String(land || '').trim()) && telZiffern(haupt) === 10) { neu = '001 ' + neu; sicher = false; gruende.push('die Landesvorwahl fehlt'); }
     else return { grund: 'Am Anfang fehlt die Vorwahl. Aus Deutschland kommt der Anruf so nicht an.' };
   }
   return gruende.length ? { grund: gruende.join(', '), neu: neu, sicher: sicher } : null;
@@ -3620,7 +3620,7 @@ var PRUEF_REGELN = [
       });
     } },
   { k: 'kontakt_nummer', band: 'a', titel: 'Telefon oder E-Mail prüfen',
-    text: 'Je Feld genau eine Nummer und eine E-Mail-Adresse. Das Familienportal wählt alles, was im Feld steht. Zwei Nummern, eine „(0)“ oder eine fehlende Vorwahl führen deshalb ins Leere.',
+    text: 'Je Feld genau eine Nummer und eine E-Mail-Adresse. Zwei Nummern, eine „(0)“ oder eine fehlende Vorwahl führen beim Anrufen leicht ins Leere. Eine Durchwahl am Ende darf bleiben.',
     f: function (b, c, aus) {
       c.alle(function (i) {
         if (wert(b, i, 'Lebend') === '0') return;
@@ -5211,7 +5211,7 @@ function orteKarte(d){
 
 </script>
 <script>
-var VERSION = '1.50.0';
+var VERSION = '1.51.0';
 var S = { kopf: [], rows: [], b: null, meta: {}, auswahl: null, neu: false, edits: {}, entwurf: [], entwurfAnlass: '',
   filter: {}, limit: 200, tab: 'uebersicht', verlauf: {}, speichertGerade: false,
   ausnahmen: [], pruefung: null, jePerson: {}, regel: null, wahl: {}, detailLimit: 100, detailFilter: '', nurVorschlag: (function () { try { return localStorage.getItem('werkstatt-nur-vorschlag') === '1'; } catch (e) { return false; } })(),
@@ -6908,9 +6908,9 @@ function zeichneRegelDetail() {
       regeln.map(function (r) { return '<button class="chip' + (S.regel === r.k ? ' an' : '') + '" data-chip="' + esc(r.k) + '">' + esc(r.titel) + ' (' + uebZahl(r.befunde.length) + ')</button>'; }).join('') : '') +
       (gemischt ? '<button class="chip' + (S.nurVorschlag ? ' an' : '') + '" data-nurvorschlag aria-pressed="' + S.nurVorschlag + '">Nur mit Vorschlag</button>' : '') + '</div>';
     if (darf && S.thema !== 'd') {
-      var sicher = liste.filter(sammelbar).filter(function (f) { return f.x.sicher; }).length, alle = eine && !eine.einzeln ? liste.filter(function (f) { return f.x.aenderungen || f.x.empfohlen != null; }).length : 0;
+      var sicher = liste.filter(sammelbar).filter(function (f) { return f.x.sicher; }).length, alle = eine || S.thema === 's' || S.thema === 'a' ? liste.filter(mitVorschlag).length : 0;
       if (sicher || alle > sicher) h += '<div class="werkzeuge" style="margin-top:12px;gap:8px 18px">' + (sicher ? '<button class="knopf klein" data-sichere>' + (sicher === 1 ? 'Den sicheren Fall auswählen' : 'Alle ' + uebZahl(sicher) + ' sicheren auswählen') + '</button>' : '') +
-        (alle > sicher ? '<button class="linkknopf" data-alle>' + (sicher ? 'Auch unsichere: alle ' : 'Alle ') + uebZahl(alle) + ' auswählen</button>' : '') + '</div>';
+        (alle > sicher ? '<button class="knopf klein" data-alle>' + (alle === 1 ? 'Den Fall mit Vorschlag auswählen' : 'Alle ' + uebZahl(alle) + ' mit Vorschlag auswählen') + '</button>' : '') + '</div>';
     }
   }
   h += '</div>';
@@ -6926,6 +6926,7 @@ function zeichneRegelDetail() {
 }
 /* Darf der Fall mit vielen anderen zusammen ausgewählt werden? */
 function sammelbar(f) { return f.x.aenderungen && !f.r.einzeln; }
+function mitVorschlag(f) { return !f.r.einzeln && (f.x.optionen ? f.x.empfohlen != null : !!f.x.aenderungen); }
 function fallZeile(r, x, mitRegel, darf) {
   var einzeln = S.thema === 'w' || S.thema === 'u' || S.thema === 'e' || S.thema === 'm', w = wahlVon(r)[x.schluessel];
   var h = '<div class="befund" data-s="' + esc(x.schluessel) + '"><div>' +
@@ -8104,7 +8105,7 @@ function zeichneAufgaben() {
     '<h2>Zuerst</h2><div class="punkteliste">' + punkt('data-geh="eingaenge"', 'Neue Meldungen', m ? 'Aus dem Familienportal, noch nicht eingetragen' : 'Alles eingearbeitet', m ? uebZahl(m) : '✓') + vonPunkt() + '</div>' +
     '<h2>In der Liste erledigen</h2><div class="punkteliste">' + ['s', 'a', 'd'].map(aufgabePunkt).join('') + '</div>' +
     '<h2>Einzeln ansehen</h2><div class="punkteliste">' + aufgabePunkt('w') + aufgabePunkt('e') +
-    punkt('data-geh="dubletten"', 'Dubletten', ds == null ? 'Wird berechnet …' : ds ? 'Wahrscheinlich doppelt erfasst, dazu ' + uebZahl(S.dub.gruppen.length - ds) + ' zum Prüfen' : S.dub.gruppen.length ? uebZahl(S.dub.gruppen.length) + ' Fälle zum Prüfen' : 'Nichts zu tun', ds == null ? '…' : ds ? uebZahl(ds) : '✓') +
+    punkt('data-geh="dubletten"', 'Dubletten', ds == null ? 'Wird berechnet …' : ds ? 'Wahrscheinlich doppelt erfasst, dazu ' + uebZahl(S.dub.gruppen.length - ds) + ' zum Prüfen' : S.dub.gruppen.length ? 'Vielleicht doppelt erfasst, bitte vergleichen' : 'Nichts zu tun', ds == null ? '…' : ds || S.dub.gruppen.length ? uebZahl(ds || S.dub.gruppen.length) : '✓') +
     aufgabePunkt('m') + aufgabePunkt('u') + '</div>';
   $('#aufgaben').innerHTML = h;
   if (!S.dub) setTimeout(function () { if (S.tab === 'aufgaben' && !S.dub) { dubBerechnen(); zeichneAufgaben(); } }, 50);
@@ -8114,7 +8115,7 @@ function zeichneMehr() {
   if (!S.b) return;
   var besitzer = S.meta.besitzer, fam = famStand().filter(function (x) { return x.neu; }).length;
   function teil(id, titel, inhalt) { return '<div class="punktblock" id="' + id + '"><div class="titel">' + esc(titel) + '</div><div class="text">' + inhalt + '</div></div>'; }
-  var gross = document.body.classList.contains('gross'), dk = document.documentElement.classList.contains('dunkel');
+  var gross = document.body.classList.contains('gross'), fw = farbenWahl();
   $('#mehr').innerHTML = '<h1>Mehr</h1>' +
     '<h2>Verlauf und Sicherung</h2><div class="punkteliste">' + punkt('data-geh="protokoll"', 'Verlauf und Rückgängig', 'Alles, was gespeichert wurde, und wie man es zurücknimmt') + teil('uebSicherung', 'Sicherungen', uebSicherungText()) + '</div>' +
     '<h2>Austausch</h2><div class="punkteliste">' + punkt('data-geh="import"', 'GEDCOM', 'Datei für Ahnenprogramme erstellen oder einlesen') + (besitzer ? teil('uebBrevo', 'Mail-Verteiler (Brevo)', uebBrevoText()) : '') + '</div>' +
@@ -8123,8 +8124,9 @@ function zeichneMehr() {
       punkt('data-ausnahmen', 'Gemerkte Ausnahmen', 'Fälle, bei denen Sie „Stimmt so“ gewählt haben', uebZahl(S.ausnahmen.length)) +
       (besitzer ? punkt('data-thema="f"', 'Spalten und Formate', 'Wie die Werte in der Tabelle gespeichert sind') : '') + uebKartendienst() + '</div>' +
     '<h2>Anzeige und Hilfe</h2><div class="punkteliste">' + punkt('data-hilfe', 'Hilfe', 'So arbeiten Sie mit der Werkstatt') + punkt('data-erste-schritte', 'Erste Schritte', 'Das Wichtigste in drei Absätzen') +
-      '<div class="punktblock"><div class="werkzeuge"><button class="knopf" id="schriftKnopf" aria-pressed="' + gross + '">' + (gross ? 'Normale Schrift' : 'Große Schrift') + '</button><button class="knopf" id="dunkelKnopf" aria-pressed="' + dk + '">' + (dk ? 'Helle Darstellung' : 'Dunkle Darstellung') + '</button>' +
+      '<div class="punktblock"><div class="werkzeuge"><button class="knopf" id="schriftKnopf" aria-pressed="' + gross + '">' + (gross ? 'Normale Schrift' : 'Große Schrift') + '</button>' +
       '<button class="knopf" id="neuLaden">Neu laden</button>' + (SEITE ? '<button class="knopf" id="abmeldenKnopf">Abmelden</button>' : '') + '</div>' +
+      '<div class="chips" id="farbenWahl" role="group" aria-label="Farben" style="margin-top:14px"><span>Farben:</span>' + [['auto', 'Wie das Gerät'], ['hell', 'Hell'], ['dunkel', 'Dunkel']].map(function (x) { return '<button class="chip' + (fw === x[0] ? ' an' : '') + '" data-farben="' + x[0] + '" aria-pressed="' + (fw === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
       '<p class="leise" id="geladenUm" style="margin:12px 0 0;font-size:14px">' + uebZahl(S.rows.filter(Boolean).length) + ' Personen · geladen um ' + esc(S.meta.geladen) + ' · Version ' + esc(VERSION) + (SEITE ? '<br>Angemeldet als ' + esc(S.meta.nutzer) + '. Die Stammdaten liegen auf diesem Gerät, damit die Werkstatt sofort da ist. „Abmelden“ löscht sie.' : '') + '</p></div></div>';
 }
 function uebSicherungText() {
@@ -8160,7 +8162,7 @@ function punktKlick(ev) {
   var b = ev.target.closest('button'); if (!b) return;
   function a(n) { return b.getAttribute(n); }
   if (b.id === 'schriftKnopf') { schrift(!document.body.classList.contains('gross')); zeichneMehr(); }
-  else if (b.id === 'dunkelKnopf') { dunkel(!document.documentElement.classList.contains('dunkel')); zeichneMehr(); }
+  else if (b.hasAttribute('data-farben')) { speicher('werkstatt-farben', a('data-farben')); farben(); zeichneMehr(); }
   else if (b.id === 'neuLaden') neuLaden();
   else if (b.id === 'abmeldenKnopf') abmelden();
   else if (b.hasAttribute('data-hilfe')) hilfe();
@@ -8441,7 +8443,7 @@ function ersteSchritte() {
     '<h3>Gut zu wissen</h3><ul>' +
     '<li>Oben rechts steht, ob alles gespeichert ist. Sie können währenddessen weiterarbeiten.</li>' +
     '<li>Die „Aufgaben“ sind für ruhige Stunden, nichts davon ist eilig.</li>' +
-    '<li>Große Schrift und dunkle Darstellung finden Sie unter „Mehr“.</li>' +
+    '<li>Große Schrift und helle oder dunkle Farben finden Sie unter „Mehr“.</li>' +
     '<li>Jeden Montag legt die Werkstatt von selbst eine Sicherung der ganzen Tabelle an.</li>' +
     '<li>Bei Fragen hilft Joachim.</li></ul>' +
     '</div><div class="fuss"><button class="knopf" data-hilfe-mehr>Ausführliche Hilfe</button><button class="knopf haupt" data-ok>Los geht’s</button></div>');
@@ -8567,12 +8569,16 @@ function schrift(an) {
   document.body.classList.toggle('gross', an);
   speicher('werkstatt-gross', an ? '1' : '0');
 }
-/* Dunkle Darstellung (wahlweise, je Browser gemerkt). */
-function dunkel(an) {
-  document.documentElement.classList.toggle('dunkel', an);
-  speicher('werkstatt-dunkel', an ? '1' : '0');
+/* Helle oder dunkle Farben: wie das Gerät, solange nichts gewählt ist (je Browser gemerkt, 'werkstatt-farben').
+   'werkstatt-dunkel' stammt aus älteren Fassungen: Nur die 1 war sicher selbst gewählt, die 0 stand bei allen. */
+var GERAET_DUNKEL = window.matchMedia ? matchMedia('(prefers-color-scheme:dark)') : { matches: false };
+function farbenWahl() { return speicher('werkstatt-farben') || (speicher('werkstatt-dunkel') === '1' ? 'dunkel' : 'auto'); }
+function farben() {
+  var w = farbenWahl();
+  document.documentElement.classList.toggle('dunkel', w === 'dunkel' || (w === 'auto' && GERAET_DUNKEL.matches));
 }
-dunkel(speicher('werkstatt-dunkel') === '1');
+farben();
+if (GERAET_DUNKEL.addEventListener) GERAET_DUNKEL.addEventListener('change', farben);
 function hilfe() {
   var d = dialog('<div class="hilfe"><h2>So arbeiten Sie mit der Werkstatt</h2>' +
     '<p><button class="knopf klein" data-erste>Erste Schritte zeigen</button></p>' +
@@ -8587,7 +8593,7 @@ function hilfe() {
     '<h3>GEDCOM</h3><p>Unter „Mehr“, „GEDCOM“ können Sie eine GEDCOM-Datei erstellen: für alle Personen, einen Stamm oder die Nachkommen oder Vorfahren einer Person. Unter „Startperson“ können Sie festlegen, wer beim Öffnen der Datei zuerst erscheint. Manche Programme übernehmen das nicht. Darunter sehen Sie, was in der Datei auffällt, und können sie herunterladen oder in Google Drive ablegen.</p><p>Zum Importieren wählen Sie dort eine .ged-Datei. In der Liste stehen alle Personen der Datei. Für jede legen Sie fest: neu anlegen, mit einer vorhandenen Person abgleichen oder weglassen. Angaben lassen sich vorher korrigieren. Eltern, Partner und Paare verknüpft die Werkstatt selbst. Mit „Übernehmen …“ sehen Sie alles noch einmal und speichern dann.</p>' +
     '<h3>Neue Meldungen</h3><p>Meldungen aus dem Familienportal, die noch nicht übernommen sind. Prüfen Sie Person und Haken. „Übernehmen“ speichert sofort und hakt die Meldung ab. Muss etwas im Mail-Verteiler Brevo nachgetragen werden, steht das darüber.</p>' +
     '<h3>Löschen</h3><p>„Person löschen …“ steht ganz unten in der Karte. Verweise anderer Personen auf sie werden geleert. Unter „Verlauf und Rückgängig“ lässt sich das zurücknehmen.</p>' +
-    '<h3>Aufgaben</h3><p>Jedes Thema öffnet eine eigene Liste mit Suche. Bei Schreibweisen und Adressen steht der Vorschlag in der Zeile: „Alle sicheren auswählen“, dann „Ansehen und speichern“. Fehlende Sterbedaten tragen Sie direkt in der Liste ein. Bei Widersprüchen klicken Sie den Fall an und sehen die Personen nebeneinander. Ist etwas richtig, wählen Sie „Stimmt so“, dann erscheint es nicht mehr.</p>' +
+    '<h3>Aufgaben</h3><p>Jedes Thema öffnet eine eigene Liste mit Suche. Bei Schreibweisen und Adressen steht der Vorschlag in der Zeile: „Alle sicheren auswählen“ oder „Alle mit Vorschlag auswählen“, dann „Ansehen und speichern“. Fehlende Sterbedaten tragen Sie direkt in der Liste ein. Bei Widersprüchen klicken Sie den Fall an und sehen die Personen nebeneinander. Ist etwas richtig, wählen Sie „Stimmt so“, dann erscheint es nicht mehr.</p>' +
     (S.meta.besitzer ? '<h3>Mail-Verteiler (Brevo)</h3><p>Unter „Mehr“ (nur für den Besitzer). „Brevo abgleichen“ vergleicht die Brevo-Liste mit den lebenden Mitgliedern mit E-Mail und zeigt vorher Bisher → Neu: wer neu hineinkommt, wessen Adresse oder Name sich ändert, wer herausgenommen wird. Herausnehmen heißt nur „aus der Liste“, der Kontakt bleibt in Brevo. Wer sich bei Brevo abgemeldet hat, wird nicht verändert.</p>' : '') +
     (S.meta.besitzer ? '<h3>Spalten und Formate</h3><p>Unter „Mehr“ (nur für den Besitzer der Tabelle). „Spalten jetzt prüfen“ zeigt für jede Spalte, ob die Werte als Zahl, Text oder Datum gespeichert sind. Der Inhalt bleibt gleich, nur die Art der Speicherung ändert sich. „Rückgängig“ stellt die alte Art wieder her.</p>' : '') +
     '<h3>Verlauf und Rückgängig</h3><p>Unter „Mehr“, „Verlauf und Rückgängig“ steht jede gespeicherte Änderung mit Datum und Namen. „Rückgängig …“ bereitet die Gegenänderung vor, Sie prüfen sie und speichern.</p>' +
