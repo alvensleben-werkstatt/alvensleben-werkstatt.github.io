@@ -1,0 +1,17 @@
+{
+ "name": "Stammdaten-Werkstatt",
+ "short_name": "Werkstatt",
+ "lang": "de",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#F7F4EE",
+ "theme_color": "#24493D",
+ "icons": [
+  {
+   "src": "symbol.png",
+   "sizes": "256x256",
+   "type": "image/png"
+  }
+ ]
+}

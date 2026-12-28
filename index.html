@@ -5149,7 +5149,7 @@ function ruf(name, args) {
 /* ---------- Eigene Adresse (GitHub Pages) ----------
    tools/seite.js setzt hier Server-Adresse und Google-Client-ID ein. In der Google-Skript-Seite bleibt SEITE leer.
    Der Sitzungsschlüssel steht im localStorage und gilt höchstens 30 Tage, siehe src/Anmeldung.gs. */
-var SEITE = {"api":"https://script.google.com/macros/s/AKfycbxG-guvDS-g_YtqN3H7Jr6ycFeRT6eqScF8LD3GtC3ouKjLcYUl7OzuwPH__yIGjnny/exec","client":"668954742566-rhe5uatvhrh2crurgosl9ten0uc9sibv.apps.googleusercontent.com"};
+var SEITE = {"api":"https://script.google.com/macros/s/AKfycbzjWuY8u3NgLiy3xpp7TdnW6ySkqVwxAwHs15PyBInP_KUzV2N6cU-Dyt9eRlSTK7lS/exec","client":"668954742566-rhe5uatvhrh2crurgosl9ten0uc9sibv.apps.googleusercontent.com"};
 var SITZUNG = 'werkstatt-sitzung';
 function schickeAnServer(daten) {
   return fetch(SEITE.api, { method: 'POST', body: JSON.stringify(daten), credentials: 'omit', referrerPolicy: 'no-referrer' })
