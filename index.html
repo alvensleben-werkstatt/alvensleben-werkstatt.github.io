@@ -5211,7 +5211,7 @@ function orteKarte(d){
 
 </script>
 <script>
-var VERSION = '1.51.1';
+var VERSION = '1.52.0';
 var S = { kopf: [], rows: [], b: null, meta: {}, auswahl: null, neu: false, edits: {}, entwurf: [], entwurfAnlass: '',
   filter: {}, limit: 200, tab: 'uebersicht', verlauf: {}, speichertGerade: false,
   ausnahmen: [], pruefung: null, jePerson: {}, regel: null, wahl: {}, detailLimit: 100, detailFilter: '', nurVorschlag: (function () { try { return localStorage.getItem('werkstatt-nur-vorschlag') === '1'; } catch (e) { return false; } })(),
@@ -8608,6 +8608,52 @@ function hilfe() {
 window.addEventListener('beforeunload', function (e) { if (hatEdits() || S.entwurf.length || S.unterwegs.length) { e.preventDefault(); e.returnValue = ''; } });
 
 schrift(speicher('werkstatt-gross') === '1');
+/* ---------- Beim Aktualisieren an derselben Stelle bleiben ----------
+   Nur auf der eigenen Adresse. Die Stelle gilt für dieses Browserfenster (sessionStorage) und nur beim Neuladen.
+   Wer die Werkstatt neu öffnet, beginnt auf „Start“, ein Direktlink geht immer vor. */
+var ORT = 'werkstatt-ort';
+var ORT_FILTER = ['stamm', 'mitglied', 'hinweise', 'zuletzt', 'lebend', 'tot'];
+function ortMerken() {
+  if (!SEITE) return;
+  try {
+    if (!speicher(SITZUNG)) { sessionStorage.removeItem(ORT); return; }
+    if (!S.ortFrei) return;
+    var o = hier();
+    o.nutzer = S.meta.nutzer; o.suche = $('#suche').value;
+    o.filter = {}; ORT_FILTER.forEach(function (f) { o.filter[f] = S.filter[f]; });
+    o.limit = S.limit; o.detailLimit = S.detailLimit; o.detailFilter = S.detailFilter;
+    o.dub = S.dubAuswahl; o.eing = S.eingAuswahl; o.eingAlle = S.eingAlle;
+    if (S.neu) { o.person = null; o.detail = null; }
+    sessionStorage.setItem(ORT, JSON.stringify(o));
+  } catch (e) {}
+}
+function ortHolen() {
+  if (!SEITE || !S.b) return;
+  var o = null, n = performance.getEntriesByType('navigation')[0];
+  try { o = JSON.parse(sessionStorage.getItem(ORT) || 'null'); } catch (e) {}
+  if (!o || !n || n.type !== 'reload' || o.nutzer !== S.meta.nutzer || !document.getElementById('tab-' + o.tab)) return;
+  $('#suche').value = o.suche || '';
+  ORT_FILTER.forEach(function (f) { S.filter[f] = o.filter[f]; });
+  $('#filterStamm').value = S.filter.stamm || '';
+  $$('.chip[data-filter]').forEach(function (c) { c.classList.toggle('an', !!S.filter[c.getAttribute('data-filter')]); });
+  $$('.chip[data-stand]').forEach(function (c) {
+    var f = c.getAttribute('data-stand');
+    c.classList.toggle('an', f === 'lebend' || f === 'tot' ? !!S.filter[f] : !S.filter.lebend && !S.filter.tot);
+  });
+  filterText();
+  S.limit = o.limit || 200; S.detailLimit = o.detailLimit || 100; S.detailFilter = o.detailFilter || '';
+  S.thema = o.thema; S.regel = o.regel; S.dubAuswahl = o.dub; S.eingAuswahl = o.eing; S.eingAlle = o.eingAlle;
+  S.auswahl = o.person != null && S.b.byId[o.person] != null ? S.b.byId[o.person] : null;
+  zeichneListe(); zeichneKarte();
+  zeigeTab(o.tab, o.fall);
+  /* Gibt es das Geöffnete nicht mehr, bleibt es bei der Liste. */
+  var da = o.tab === 'personen' ? S.auswahl != null : o.tab === 'dubletten' ? !!dubGruppe() : o.tab === 'eingaenge' ? !!eingGewaehlt() : true;
+  if (o.detail && da) { detail = o.detail; detailZeigen(); }
+  window.scrollTo(0, o.y || 0);
+  browserStand('replace');
+}
+window.addEventListener('pagehide', ortMerken);
+document.addEventListener('visibilitychange', function () { if (document.hidden) ortMerken(); });
 /* Direktlink aus dem Familienportal: …/exec?person=ID öffnet die Person. */
 function startParameter() {
   if (SEITE) return Promise.resolve({ person: new URLSearchParams(location.search).get('person') });
@@ -8618,11 +8664,12 @@ function startParameter() {
 Promise.all([starten(), startParameter()]).then(function (x) {
   if (x[1].person && S.b) try { VERLAUF.ohneLink(); } catch (e) {}
   unterwegsHolen();
-  return eingabenHolen().then(function (geholt) { return geholt ? [null, {}] : x; });
+  return eingabenHolen().then(function (geholt) { return geholt ? null : x; });
 }).then(function (x) {
-  var id = x[1].person, i = id && S.b && S.b.byId[id];
-  if (i == null || i === undefined || !id) return;
-  zeigePerson(i);
+  var id = x && x[1].person, i = id && S.b && S.b.byId[id];
+  if (id && i != null) zeigePerson(i);
+  else if (x && !id) ortHolen();
+  S.ortFrei = !!S.b;
 });
 </script>
 </body>
