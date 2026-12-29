@@ -5211,7 +5211,7 @@ function orteKarte(d){
 
 </script>
 <script>
-var VERSION = '1.51.0';
+var VERSION = '1.51.1';
 var S = { kopf: [], rows: [], b: null, meta: {}, auswahl: null, neu: false, edits: {}, entwurf: [], entwurfAnlass: '',
   filter: {}, limit: 200, tab: 'uebersicht', verlauf: {}, speichertGerade: false,
   ausnahmen: [], pruefung: null, jePerson: {}, regel: null, wahl: {}, detailLimit: 100, detailFilter: '', nurVorschlag: (function () { try { return localStorage.getItem('werkstatt-nur-vorschlag') === '1'; } catch (e) { return false; } })(),
@@ -5377,6 +5377,8 @@ function abmelden() {
 /* Verlauf und Adresse: auf der Google-Seite über google.script, sonst direkt im Browser. */
 var VERLAUF = {
   setzen: function (art, stand) { if (SEITE) history[art + 'State'](stand, ''); else google.script.history[art](stand, {}, ''); },
+  /* Der Direktlink gilt nur einmal, sonst öffnet jedes Neuladen wieder dieselbe Person. */
+  ohneLink: function () { if (SEITE) history.replaceState(history.state, '', location.pathname); else google.script.history.replace({ tiefe: detailTiefe() }, {}, ''); },
   beiWechsel: function (f) { if (SEITE) window.addEventListener('popstate', function (e) { f(e.state); }); else google.script.history.setChangeHandler(function (e) { f(e.state); }); }
 };
 function feldName(f) { return { 'Praedikat': 'Prädikat', 'Strasse und Hausnummer': 'Straße und Hausnummer' }[f] || f; }
@@ -8614,6 +8616,7 @@ function startParameter() {
   });
 }
 Promise.all([starten(), startParameter()]).then(function (x) {
+  if (x[1].person && S.b) try { VERLAUF.ohneLink(); } catch (e) {}
   unterwegsHolen();
   return eingabenHolen().then(function (geholt) { return geholt ? [null, {}] : x; });
 }).then(function (x) {
