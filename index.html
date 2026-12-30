@@ -2449,6 +2449,147 @@ function stimmrechtAb18(q, ehen, heute, seit) {
 }
 
 
+/* Stammdaten-Werkstatt – gemeinsame Wohnadresse in der Familie (Wunsch Joachim, 30.12.2026)
+ *
+ * Reine Funktionen ohne Google, getestet mit Node. Zwei Aufgaben:
+ * - Prüfregeln adresse_kind und adresse_paar: Kinder unter 18 wohnen fast immer bei
+ *   den Eltern, Ehepaare fast immer zusammen. Geprüft werden nur Lebende.
+ * - umzugMit: Wer wohnte bisher an derselben Adresse wie die Person, deren Adresse
+ *   gerade geändert wird? Die Werkstatt fragt dann gleich beim Speichern.
+ */
+var ADR_FELDER = ['Strasse und Hausnummer', 'PLZ', 'Ort', 'Land'];
+
+function adrVon(b, i) { var a = {}; ADR_FELDER.forEach(function (f) { a[f] = b.col[f] == null ? '' : wert(b, i, f); }); return a; }
+/* Vergleichsform je Feld: Schreibweisen („Str.12“, „Straße 12“) gelten als gleich. */
+function adrSchluessel(f, v) {
+  return f === 'Strasse und Hausnummer' ? strasseSchluessel(String(v).replace(/\.(?=\d)/g, '. ')) : f === 'PLZ' ? adrText(v).replace(/[\s-]/g, '').toUpperCase() : ortVergleich(f === 'Land' ? landNormal(v) || v : v);
+}
+/* Nur ein Land allein ist keine Adresse. */
+function adrLeer(a) { return !a['Strasse und Hausnummer'] && !a['PLZ'] && !a['Ort']; }
+/* Straße und Ort sind da: Diese Adresse darf man anderen vorschlagen. */
+function adrBrauchbar(a) { return !!a['Ort'] && /[A-Za-zÀ-ÿ].*[A-Za-zÀ-ÿ]/.test(a['Strasse und Hausnummer']) && !/unbekannt/i.test(a['Strasse und Hausnummer']); }
+function adrGleich(a, c) { return ADR_FELDER.every(function (f) { return adrSchluessel(f, a[f]) === adrSchluessel(f, c[f]); }); }
+/* Beide Adressen zusammen, wenn sie sich nirgends widersprechen (eine darf leer oder lückenhaft sein), sonst null. */
+function adrVerein(a, c) {
+  if (adrLeer(a)) return c;
+  if (adrLeer(c)) return a;
+  var z = {};
+  return ADR_FELDER.every(function (f) {
+    if (a[f] && c[f] && adrSchluessel(f, a[f]) !== adrSchluessel(f, c[f])) return false;
+    z[f] = a[f] || c[f]; return true;
+  }) ? z : null;
+}
+function adrZeile(a) { return [a['Strasse und Hausnummer'], [a['PLZ'], a['Ort']].filter(Boolean).join(' '), a['Land']].filter(Boolean).join(', '); }
+/* Änderungen, damit die Person i die Adresse ziel hat. */
+function adrAenderungen(b, i, ziel) {
+  var alt = adrVon(b, i);
+  var ohnePlz = (LAENDER[landNormal(ziel['Land']) || ''] || {}).keine;   /* Namibia: eine fehlende PLZ ist keine Lücke */
+  return ADR_FELDER.filter(function (f) { return b.col[f] != null && alt[f] !== ziel[f] && !(f === 'PLZ' && !alt[f] && ohnePlz) && !(alt[f] && adrSchluessel(f, alt[f]) === adrSchluessel(f, ziel[f])); })
+    .map(function (f) { return { id: wert(b, i, 'ID'), feld: f, alt: alt[f], neu: ziel[f] }; });
+}
+
+function hhLebt(b, i) { var l = wert(b, i, 'Lebend'); return (l === '1' || l === 'TRUE') && !wert(b, i, 'Sterbedatum'); }
+function hhIndex(b, i, f) { var v = wert(b, i, f), k = v ? b.byId[v] : null; return k == null || k === i ? null : k; }
+/* Lebender Ehepartner: beide verweisen aufeinander, beide sind verheiratet, die Ehe ist nicht beendet. */
+function hhEhepartner(b, i) {
+  var p = hhIndex(b, i, 'Partner ID');
+  if (p == null || hhIndex(b, p, 'Partner ID') !== i || !hhLebt(b, p)) return null;
+  if (wert(b, i, 'Status') !== 'Verheiratet' || wert(b, p, 'Status') !== 'Verheiratet') return null;
+  var pid = wert(b, p, 'ID'), eigene = ((b.ehen && b.ehen.jePerson[wert(b, i, 'ID')]) || []).filter(function (e) { return e['Person A'] === pid || e['Person B'] === pid; });
+  return eigene.length && eigene.every(function (e) { return e['Ende']; }) ? null : p;
+}
+function hhAlter(geburt, heute) {
+  var d = datumTeile(geburt);
+  if (!d) return null;
+  return heute.j - d.j - (d.t != null && (heute.m < d.m || (heute.m === d.m && heute.t < d.t)) ? 1 : 0);
+}
+function hhHeute() { var d = new Date(); return { j: d.getFullYear(), m: d.getMonth() + 1, t: d.getDate() }; }
+
+/* Kind unter 18: null (passt oder nichts zu sagen) oder
+   {eltern:[Index], text, aenderungen | optionen, sicher, hinweis} */
+function adresseKind(b, i, heute) {
+  if (!hhLebt(b, i) || istVolljaehrig(wert(b, i, 'Geburtsdatum'), heute) !== false) return null;
+  var eltern = [hhIndex(b, i, 'Vater ID'), hhIndex(b, i, 'Mutter ID')].filter(function (x) { return x != null; });
+  var lebend = eltern.filter(function (x) { return hhLebt(b, x); });
+  var eigen = adrVon(b, i), ziele = [];
+  lebend.forEach(function (x) {
+    var a = adrVon(b, x), schon = null;
+    if (!adrBrauchbar(a)) return;
+    ziele.forEach(function (z) { if (!schon && adrVerein(z.a, a)) schon = z; });
+    if (schon) { schon.a = adrVerein(schon.a, a); schon.wer.push(x); } else ziele.push({ a: a, wer: [x] });
+  });
+  if (!ziele.length) return null;
+  var alter = hhAlter(wert(b, i, 'Geburtsdatum'), heute), leer = adrLeer(eigen);
+  var kopf = alter < 1 ? 'unter einem Jahr' : alter === 1 ? '1 Jahr' : alter + ' Jahre';
+  var wer = function (z) { return z.wer.map(function (x) { return nameVon(b, x); }).join(' und '); };
+  /* Das Kind hat schon die Adresse eines Elternteils, vielleicht mit Lücken. */
+  if (!leer) {
+    var passt = ziele.filter(function (z) { return adrVerein(eigen, z.a); });
+    if (passt.length) {
+      var voll = adrAenderungen(b, i, adrVerein(eigen, passt[0].a));
+      if (!voll.length || passt.length > 1) return null;
+      return { eltern: eltern, text: kopf + ', Adresse unvollständig, bei ' + wer(passt[0]) + ' steht sie ganz', aenderungen: voll, sicher: true, hinweis: null };
+    }
+  }
+  if (ziele.length > 1) {
+    return { eltern: eltern, text: kopf + ', ' + (leer ? 'ohne Adresse' : 'eigene Adresse „' + adrZeile(eigen) + '“') + ', die Eltern haben verschiedene Adressen', sicher: false,
+      hinweis: 'Bei wem wohnt das Kind?',
+      optionen: ziele.map(function (z) { return { text: 'Bei ' + wer(z) + ': ' + adrZeile(z.a), aenderungen: adrAenderungen(b, i, z.a) }; }) };
+  }
+  var z = ziele[0], ohne = lebend.filter(function (x) { return z.wer.indexOf(x) < 0 && hhEhepartner(b, x) !== z.wer[0]; });   /* verheiratete Eltern wohnen zusammen */
+  var hinweis = !leer ? 'Beim Kind steht eine andere Adresse. Ist sie die neuere, ändern Sie bitte stattdessen die Eltern.'
+    : ohne.length ? 'Bei ' + ohne.map(function (x) { return nameVon(b, x); }).join(' und ') + ' ist keine Adresse eingetragen. Bitte prüfen, bei wem das Kind wohnt.'
+    : eltern.length < 2 ? 'Nur ein Elternteil ist eingetragen. Bitte prüfen, bei wem das Kind wohnt.' : null;
+  return { eltern: eltern, text: kopf + ', ' + (leer ? 'ohne Adresse' : 'andere Adresse als ' + (z.wer.length > 1 ? 'die Eltern' : wer(z))), aenderungen: adrAenderungen(b, i, z.a), sicher: !hinweis, hinweis: hinweis };
+}
+
+/* Ehepaar: null oder {partner: Index, text, aenderungen | optionen, sicher, hinweis} */
+function adressePaar(b, i) {
+  if (!hhLebt(b, i)) return null;
+  var p = hhEhepartner(b, i);
+  if (p == null || p < i) return null;   /* jedes Paar nur einmal */
+  var a = adrVon(b, i), c = adrVon(b, p), z = adrVerein(a, c), leer = adrLeer(a) || adrLeer(c);
+  if (z) {
+    if (!adrBrauchbar(z)) return null;
+    var aen = adrAenderungen(b, i, z).concat(adrAenderungen(b, p, z));
+    if (!aen.length) return null;
+    return { partner: p, text: leer ? 'bei ' + nameVon(b, adrLeer(a) ? i : p) + ' fehlt die Adresse' : 'gleiche Adresse, aber nicht bei beiden vollständig', aenderungen: aen, sicher: !leer,
+      hinweis: leer ? 'Bitte prüfen, ob beide zusammen wohnen.' : null };
+  }
+  var opt = [[i, a], [p, c]].filter(function (x) { return adrBrauchbar(x[1]); });
+  if (!opt.length) return null;
+  return { partner: p, text: 'verschiedene Adressen', sicher: false, hinweis: 'Wohnen beide getrennt, wählen Sie „Stimmt so“.',
+    optionen: opt.map(function (x) { return { text: 'Beide: ' + adrZeile(x[1]) + ' (bisher ' + nameVon(b, x[0]) + ')', aenderungen: adrAenderungen(b, x[0] === i ? p : i, x[1]) }; }) };
+}
+
+/* Person i bekommt eine neue Adresse: Ehepartner und Kinder, die bisher dieselbe hatten.
+   Rückgabe [{i, id, rolle, an, aenderungen}]. an = vorausgewählt (Ehepartner und Kinder unter 18). */
+function umzugMit(b, i, neu, heute) {
+  heute = heute || hhHeute();
+  var alt = adrVon(b, i), ziel = {}, out = [];
+  ADR_FELDER.forEach(function (f) { ziel[f] = neu[f] == null ? alt[f] : neu[f]; });
+  if (adrLeer(alt) || !adrBrauchbar(ziel) || ADR_FELDER.every(function (f) { return ziel[f] === alt[f]; })) return out;
+  function dazu(k, rolle, an) {
+    if (!hhLebt(b, k) || out.some(function (x) { return x.i === k; })) return;
+    var a = adrVon(b, k);
+    if (!a['Strasse und Hausnummer'] || !alt['Strasse und Hausnummer'] || !adrVerein(a, alt)) return;   /* nur der Ort gleich genügt nicht */
+    /* Hier auch reine Schreibweisen übernehmen: Danach steht bei allen genau dasselbe. */
+    var aen = ADR_FELDER.filter(function (f) { return b.col[f] != null && a[f] !== ziel[f]; }).map(function (f) { return { id: wert(b, k, 'ID'), feld: f, alt: a[f], neu: ziel[f] }; });
+    if (aen.length) out.push({ i: k, id: wert(b, k, 'ID'), rolle: rolle, an: an, aenderungen: aen });
+  }
+  var p = hhEhepartner(b, i);
+  if (p != null) dazu(p, 'Ehepartner', true);
+  [i, p].forEach(function (e) {
+    if (e == null) return;
+    (b.kinder[wert(b, e, 'ID')] || []).forEach(function (k) {
+      var g = wert(b, k, 'Geburtsdatum'), alter = hhAlter(g, heute), jung = istVolljaehrig(g, heute) === false;
+      dazu(k, 'Kind' + (alter == null ? '' : alter < 1 ? ', unter einem Jahr' : ', ' + alter + (alter === 1 ? ' Jahr' : ' Jahre')), jung);
+    });
+  });
+  return out;
+}
+
+
 /* Stammdaten-Werkstatt – Prüfregeln (Phase 3, „Bereinigen“)
  *
  * Übernommen aus Anceslio (PRUEF, Stand 4.9) und auf die flache Tabelle
@@ -2474,7 +2615,7 @@ var PRUEF_BAENDER = [
   { k: 'd', titel: 'Fehlende Sterbedaten', text: 'Verstorbene ohne Sterbedatum. Tragen Sie es ein, wenn Sie es kennen oder finden. Das hat keine Eile.' },
   { k: 's', titel: 'Schreibweisen', text: 'Einheitliche Schreibweise mit Vorschlag. Sie sehen jede Änderung als Bisher → Neu, bevor etwas gespeichert wird.' },
   { k: 'm', titel: 'Mitgliedschaft', text: 'Mitglied und Stimmrecht nach der Satzung von 2026 (§ 3 und § 6), nur bei Lebenden. Senium, Austritte und Beschlüsse des Vorstands kennt die Tabelle nicht. Ist ein Eintrag deshalb richtig, merken Sie ihn als Ausnahme.' },
-  { k: 'a', titel: 'Adressen', text: 'Wohnadressen vollständig und einheitlich: Land in deutscher Kurzform, Postleitzahl in der Form des Landes, Ortsnamen so, wie der Ort sich selbst schreibt.' }
+  { k: 'a', titel: 'Adressen', text: 'Wohnadressen vollständig und einheitlich: Land in deutscher Kurzform, Postleitzahl in der Form des Landes, Ortsnamen so, wie der Ort sich selbst schreibt. Ehepaare und Kinder unter 18 mit derselben Adresse wie die Familie.' }
 ];
 
 /* ---------- Kalender ---------- */
@@ -3636,6 +3777,22 @@ var PRUEF_REGELN = [
         });
       });
     } },
+  { k: 'adresse_kind', band: 'a', titel: 'Kind wohnt vermutlich bei den Eltern',
+    text: 'Kinder unter 18 Jahren, deren Adresse fehlt oder anders ist als die der Eltern. Als sicher gilt der Vorschlag nur, wenn beim Kind nichts anderes steht und die Eltern eine gemeinsame Adresse haben. Haben die Eltern verschiedene Adressen, wählen Sie aus.',
+    f: function (b, c, aus) {
+      c.alle(function (i) {
+        var x = adresseKind(b, i, c.tag);
+        if (x) aus({ ids: [i].concat(x.eltern), feld: 'Adresse', text: pName(b, i) + ': ' + x.text, aenderungen: x.aenderungen || null, optionen: x.optionen || null, sicher: x.sicher, hinweis: x.hinweis });
+      });
+    } },
+  { k: 'adresse_paar', band: 'a', titel: 'Ehepaar mit verschiedener Adresse',
+    text: 'Zwei lebende Ehepartner, bei denen nicht dieselbe Adresse steht. Wohnen sie getrennt, wählen Sie „Stimmt so“, dann erscheint der Fall nicht mehr.',
+    f: function (b, c, aus) {
+      c.alle(function (i) {
+        var x = adressePaar(b, i);
+        if (x) aus({ ids: [i, x.partner], feld: 'Adresse', text: pName(b, i) + ' und ' + pName(b, x.partner) + ': ' + x.text, aenderungen: x.aenderungen || null, optionen: x.optionen || null, sicher: x.sicher, hinweis: x.hinweis });
+      });
+    } },
   { k: 'adresse_karte', band: 'a', titel: 'Adresse laut Kartendienst anders',
     text: 'Googles Kartendienst findet die Wohnadresse nicht oder anders: anderes Land, anderer Ort, andere Postleitzahl, Straße vertippt oder unbekannt, Hausnummer unbekannt. Bei Tippfehlern gibt es einen Vorschlag, der nie vorausgewählt ist – der Kartendienst irrt auch manchmal. Geprüft wird nur, was im Blatt „Adressprüfung“ schon nachgeschlagen ist (wöchentlich, oder Knopf in der Übersicht).',
     f: function (b, c, aus) {
@@ -3726,6 +3883,7 @@ function pruefKontext(b, heute) {
   var h = heute || (function () { var d = new Date(); return { j: d.getFullYear(), m: d.getMonth() + 1, t: d.getDate() }; })();
   c.heute = pTagNr(h.j, h.m, h.t);
   c.heuteJahr = h.j;
+  c.tag = h;
   /* Mitgliedschaft nach Satzung 2026, einmal je Durchlauf berechnet */
   var msErg = null;
   c.mitgliedschaft = function () {
@@ -5211,7 +5369,7 @@ function orteKarte(d){
 
 </script>
 <script>
-var VERSION = '1.52.0';
+var VERSION = '1.53.0';
 var S = { kopf: [], rows: [], b: null, meta: {}, auswahl: null, neu: false, edits: {}, entwurf: [], entwurfAnlass: '',
   filter: {}, limit: 200, tab: 'uebersicht', verlauf: {}, speichertGerade: false,
   ausnahmen: [], pruefung: null, jePerson: {}, regel: null, wahl: {}, detailLimit: 100, detailFilter: '', nurVorschlag: (function () { try { return localStorage.getItem('werkstatt-nur-vorschlag') === '1'; } catch (e) { return false; } })(),
@@ -6292,6 +6450,15 @@ function anzeigeWert(feld, w) {
   if (REF_FELDER.indexOf(feld) >= 0 && S.b.byId[w] != null) return w + ' · ' + nameVon(S.b, S.b.byId[w]);
   return w;
 }
+/* Neue Adresse: Wer bisher dieselbe hatte, kann sie gleich mitbekommen (umzugMit in lib/haushalt.js). */
+function umzugHtml(mit, wahl) {
+  if (!mit.length) return '';
+  return '<div class="hinweise umzug"><strong>Neue Adresse auch eintragen bei</strong>' + mit.map(function (m) {
+    return '<label class="option"><input type="checkbox" data-umzug="' + esc(m.id) + '"' + ((wahl && wahl.hasOwnProperty(m.id) ? wahl[m.id] : m.an) ? ' checked' : '') + '><span>' + esc(nameVon(S.b, m.i)) + ' <span class="leise">(' + esc(m.rolle) + ')</span><br><span class="alt">' + esc(adrZeile(adrVon(S.b, m.i))) + '</span></span></label>';
+  }).join('') + '<div class="leise" style="font-size:14px;margin-top:6px">Hier steht bisher dieselbe Adresse. Wer nicht mit umgezogen ist, bleibt ohne Haken.</div></div>';
+}
+function umzugAenderungen(mit) { return mit.reduce(function (l, m) { return l.concat(m.aenderungen.map(function (a) { return Object.assign({ art: 'setzen' }, a); })); }, []); }
+function umzugAnlass(mit) { return mit.length ? ', Adresse auch bei ' + mit.map(function (m) { return nameVon(S.b, m.i); }).join(', ') : ''; }
 function speichernBestaetigen() {
   /* „v.“ wird vor dem Bestätigen zu „von“; im Dialog steht dann schon die ausgeschriebene Form. */
   var ausgeschrieben = VON_FELDER.filter(function (f) {
@@ -6321,21 +6488,23 @@ function speichernBestaetigen() {
   });
   if (fehler.length) { meldung('Bitte zuerst korrigieren', '<ul>' + fehler.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'); return; }
   var name = S.neu ? nameAus(S.edits) : nameVon(S.b, S.auswahl);
+  var mit = S.neu ? [] : umzugMit(S.b, S.auswahl, person);
   var zeilen = (S.neu ? liste.filter(function (a) { return a.neu !== ''; }) : liste).map(function (a) {
     return '<tr><td>' + esc(feldName(a.feld)) + '</td><td>' + (S.neu ? '' : '<span class="alt">' + esc(anzeigeWert(a.feld, a.alt)) + '</span>') + '</td><td><span class="neu">' + esc(anzeigeWert(a.feld, a.neu)) + '</span></td></tr>';
   }).join('');
   var d = dialog('<h2>' + (S.neu ? 'Person anlegen?' : 'So speichern?') + '</h2><p>' + esc(name) + (S.neu ? ' wird mit diesen Angaben neu angelegt:' : '') + '</p>' +
     '<table class="tab stapel"><thead><tr><th>Feld</th><th>' + (S.neu ? '' : 'Bisher') + '</th><th>Neu</th></tr></thead><tbody>' + zeilen + '</tbody></table>' +
     (warnungen.length ? '<div class="hinweise"><strong>Bitte beachten</strong><ul style="margin:6px 0 0 18px;padding:0">' + warnungen.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '') +
-    (brevo ? '<div class="hinweise brevo"><strong>Mail-Verteiler</strong><p style="margin:6px 0 0">' + esc(brevo) + ' ' + brevoNachtragText() + '</p></div>' : '') +
+    umzugHtml(mit) + (brevo ? '<div class="hinweise brevo"><strong>Mail-Verteiler</strong><p style="margin:6px 0 0">' + esc(brevo) + ' ' + brevoNachtragText() + '</p></div>' : '') +
     '<div class="fuss"><button class="knopf" data-n>Zurück</button><button class="knopf haupt" data-j>' + (S.neu ? 'Jetzt anlegen' : 'Jetzt speichern') + '</button></div>');
   $('[data-n]', d.el).onclick = d.zu;
   $('[data-j]', d.el).onclick = function () {
     if (!S.neu) {
       /* Steht sofort in der Karte, gespeichert wird im Hintergrund. Klappt es nicht, lassen sich die Eingaben wieder öffnen. */
       var pid = wert(S.b, S.auswahl, 'ID');
+      mit = mit.filter(function (m) { return $('[data-umzug="' + m.id + '"]', d.el).checked; });
       d.zu(); S.edits = {}; S.offen = {}; S.lebendAuto = null;
-      sendenStill({ anlass: 'Bearbeitet: ' + name, aenderungen: liste.map(function (a) { return { art: 'setzen', id: pid, feld: a.feld, alt: a.alt, neu: a.neu }; }) }, { id: pid });
+      sendenStill({ anlass: 'Bearbeitet: ' + name + umzugAnlass(mit), aenderungen: liste.map(function (a) { return { art: 'setzen', id: pid, feld: a.feld, alt: a.alt, neu: a.neu }; }).concat(umzugAenderungen(mit)) }, { id: pid });
       zeichneListe(); zeichneKarte();
       return;
     }
@@ -6507,7 +6676,7 @@ function zeigeProbleme(e, u) {
       S.edits = {}; S.neu = false; S.offen = {};
       return laden(u.id).then(function () {
         if (S.auswahl == null) return;
-        u.paket.aenderungen.forEach(function (a) { S.edits[a.feld] = a.neu; });
+        u.paket.aenderungen.forEach(function (a) { if (String(a.id) === String(u.id)) S.edits[a.feld] = a.neu; });
         gruppenOeffnen(); zeigeTab('personen'); zeichneKarte(); zumDetail(); eingabenMerken();
       });
     });
@@ -7351,7 +7520,7 @@ function zeichneEingangDetail() {
     return;
   }
   if (S.eingFuer !== e.zeile) {
-    S.eingFuer = e.zeile; S.eingWahl = {}; S.eingEdit = {};
+    S.eingFuer = e.zeile; S.eingWahl = {}; S.eingEdit = {}; S.eingMit = {};
     var v = personVorschlaege(S.b, e);
     S.eingVorschlaege = v;
     S.eingPerson = e.neu ? (v.length && v[0].s >= 120 ? null : 'neu') : (v.length ? v[0].id : null);
@@ -7404,7 +7573,7 @@ function zeichneEingangDetail() {
     if (!aend.length) h += '<p class="leise">Alles, was gemeldet wurde, ist schon so eingetragen. „Übernehmen“ hakt die Meldung nur ab.</p>';
     else h += '<table class="tab stapel wahl"><thead><tr><th></th><th>Feld</th><th>Bisher</th><th>Neu</th></tr></thead><tbody>' + aend.map(function (a, n) {
       return '<tr><td><input type="checkbox" data-wahl-eing="' + n + '" style="width:20px;height:20px;accent-color:var(--gruen)"' + (S.eingWahl[n] ? ' checked' : '') + (darf ? '' : ' disabled') + '></td><td>' + esc(feldName(a.feld)) + '</td><td><span class="alt">' + esc(anzeigeWert(a.feld, a.alt)) + '</span></td><td>' + eingFeld(a.feld, a.neu, n, darf, i) + (a.hinweis ? '<div class="vorsicht" style="font-size:13px;color:var(--braun)">' + esc(a.hinweis) + '</div>' : '') + '</td></tr>';
-    }).join('') + '</tbody></table>';
+    }).join('') + '</tbody></table><div id="eingUmzug">' + umzugHtml(eingUmzug(), S.eingMit) + '</div>';
     var eh = eheVorschlag(S.b, S.eingPerson, e);
     if (eh) hinweise.push('Heirat: ' + (eh.neu ? 'Neue Ehe mit ' + personName(eh.partner) : 'Ehe mit ' + personName(eh.partner)) + (Object.keys(eh.werte).length ? ' (' + Object.keys(eh.werte).map(function (f) { return f + ' ' + eh.werte[f]; }).join(', ') + ')' : '') + '. Das zeigt die Werkstatt nach dem Übernehmen in einem zweiten Schritt.');
     if (!eh && e.info.PersonId && /^eheschlie/i.test(e.info.Senium) && !e.werte['Partner ID']) hinweise.push('Die Ehe wird bei der Meldung des neuen Partners angelegt. Sie steht als eigene Meldung in der Liste.');
@@ -7462,6 +7631,14 @@ function eingNeueWerte(e) {
   w['Quelle'] = 'Formular vom ' + e.info.Zeitstempel + (e.info.Antragsteller ? ' (' + e.info.Antragsteller + ')' : '');
   return w;
 }
+/* Angehörige, die mit der angehakten neuen Adresse umziehen könnten */
+function eingUmzug() {
+  var i = S.eingPerson && S.eingPerson !== 'neu' ? S.b.byId[S.eingPerson] : null, neu = {};
+  if (i == null) return [];
+  (S.eingAend || []).forEach(function (a, n) { if (S.eingWahl[n] && ADR_FELDER.indexOf(a.feld) >= 0) neu[a.feld] = eingWert(a.feld, a.neu); });
+  return umzugMit(S.b, i, neu);
+}
+function eingUmzugZeichnen() { var el = $('#eingUmzug'); if (el) el.innerHTML = umzugHtml(eingUmzug(), S.eingMit); }
 function eingAbhaken(e) {
   var l = e.bereiche.slice(); if (l.indexOf('Stammdaten') < 0) l.unshift('Stammdaten');
   return { art: 'eingang', zeile: e.zeile, zeitstempel: e.info.Zeitstempel, alt: e.info.Bereiche, neu: l.join(' , '), titel: 'Antwort vom ' + e.info.Zeitstempel };
@@ -7480,6 +7657,8 @@ function eingUebernehmen(nurAbhaken) {
       aend.push({ art: 'setzen', id: pid, feld: a.feld, alt: a.alt, neu: neu });
     });
     if (fehler.length) { meldung('Bitte zuerst korrigieren', '<ul>' + fehler.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'); return; }
+    var mit = eingUmzug().filter(function (m) { return S.eingMit.hasOwnProperty(m.id) ? S.eingMit[m.id] : m.an; });
+    aend = aend.concat(umzugAenderungen(mit)); name += umzugAnlass(mit);
   } else if (neuePerson) {
     var w = eingNeueWerte(e);
     if (!w['Vorname'] || !w['Nachname']) { meldung('Name fehlt', '<p>Für eine neue Person sind Vorname und Nachname nötig.</p>'); return; }
@@ -7527,7 +7706,8 @@ $('#eingListe').addEventListener('click', function (ev) {
 $('#eingListe').addEventListener('change', function (ev) { if (ev.target.id === 'eingAlle') { S.eingAlle = ev.target.checked; zeichneEingaenge(); } });
 $('#eingDetail').addEventListener('change', function (ev) {
   var t = ev.target;
-  if (t.hasAttribute('data-person')) { S.eingPerson = t.getAttribute('data-person'); S.eingWahl = {}; zeichneEingangDetail(); return; }
+  if (t.hasAttribute('data-person')) { S.eingPerson = t.getAttribute('data-person'); S.eingWahl = {}; S.eingMit = {}; zeichneEingangDetail(); return; }
+  if (t.hasAttribute('data-umzug')) { S.eingMit[t.getAttribute('data-umzug')] = t.checked; return; }
   if (t.hasAttribute('data-wahl-eing')) eingWaehle(+t.getAttribute('data-wahl-eing'), t.checked);
   if (t.tagName === 'SELECT' && t.hasAttribute('data-eing-feld')) eingEingabe(t);
 });
@@ -7535,6 +7715,7 @@ function eingWaehle(nr, an) {
   S.eingWahl[nr] = an;
   var cb = $('[data-wahl-eing="' + nr + '"]', $('#eingDetail')); if (cb) cb.checked = an;
   var a = S.eingAend || [];
+  if (a[nr] && ADR_FELDER.indexOf(a[nr].feld) >= 0) eingUmzugZeichnen();
   if (a[nr] && a[nr].feld === 'Sterbedatum' && a[nr + 1] && a[nr + 1].feld === 'Lebend') eingWaehle(nr + 1, an);
 }
 function eingEingabe(t) {
@@ -7553,7 +7734,7 @@ $('#eingDetail').addEventListener('input', function (ev) {
 });
 $('#eingDetail').addEventListener('click', function (ev) {
   var tr = ev.target.closest('#eingTreffer tr[data-id]');
-  if (tr) { S.eingPerson = tr.getAttribute('data-id'); S.eingWahl = {}; zeichneEingangDetail(); return; }
+  if (tr) { S.eingPerson = tr.getAttribute('data-id'); S.eingWahl = {}; S.eingMit = {}; zeichneEingangDetail(); return; }
   var b = ev.target.closest('button'); if (!b) return;
   if (b.hasAttribute('data-eing-geh')) { S.eingAuswahl = +b.getAttribute('data-eing-geh'); S.eingFuer = null; if (!(S.eing || []).some(function (x) { return x.zeile === S.eingAuswahl && x.offen; })) S.eingAlle = true; zeichneEingaenge(); zumDetail(); return; }
   if (b.hasAttribute('data-eing-uebernehmen')) eingUebernehmen(false);
@@ -8595,7 +8776,7 @@ function hilfe() {
     '<h3>GEDCOM</h3><p>Unter „Mehr“, „GEDCOM“ können Sie eine GEDCOM-Datei erstellen: für alle Personen, einen Stamm oder die Nachkommen oder Vorfahren einer Person. Unter „Startperson“ können Sie festlegen, wer beim Öffnen der Datei zuerst erscheint. Manche Programme übernehmen das nicht. Darunter sehen Sie, was in der Datei auffällt, und können sie herunterladen oder in Google Drive ablegen.</p><p>Zum Importieren wählen Sie dort eine .ged-Datei. In der Liste stehen alle Personen der Datei. Für jede legen Sie fest: neu anlegen, mit einer vorhandenen Person abgleichen oder weglassen. Angaben lassen sich vorher korrigieren. Eltern, Partner und Paare verknüpft die Werkstatt selbst. Mit „Übernehmen …“ sehen Sie alles noch einmal und speichern dann.</p>' +
     '<h3>Neue Meldungen</h3><p>Meldungen aus dem Familienportal, die noch nicht übernommen sind. Prüfen Sie Person und Haken. „Übernehmen“ speichert sofort und hakt die Meldung ab. Muss etwas im Mail-Verteiler Brevo nachgetragen werden, steht das darüber.</p>' +
     '<h3>Löschen</h3><p>„Person löschen …“ steht ganz unten in der Karte. Verweise anderer Personen auf sie werden geleert. Unter „Verlauf und Rückgängig“ lässt sich das zurücknehmen.</p>' +
-    '<h3>Aufgaben</h3><p>Jedes Thema öffnet eine eigene Liste mit Suche. Bei Schreibweisen und Adressen steht der Vorschlag in der Zeile: „Alle sicheren auswählen“ oder „Alle mit Vorschlag auswählen“, dann „Ansehen und speichern“. Fehlende Sterbedaten tragen Sie direkt in der Liste ein. Bei Widersprüchen klicken Sie den Fall an und sehen die Personen nebeneinander. Ist etwas richtig, wählen Sie „Stimmt so“, dann erscheint es nicht mehr.</p>' +
+    '<h3>Aufgaben</h3><p>Jedes Thema öffnet eine eigene Liste mit Suche. Bei Schreibweisen und Adressen steht der Vorschlag in der Zeile: „Alle sicheren auswählen“ oder „Alle mit Vorschlag auswählen“, dann „Ansehen und speichern“. Unter „Adressen“ stehen auch Kinder unter 18 und Ehepaare, bei denen eine andere Adresse steht als in der Familie. Ändern Sie eine Adresse in der Personenkarte oder aus einer Meldung, fragt die Werkstatt gleich, wer mit umzieht. Fehlende Sterbedaten tragen Sie direkt in der Liste ein. Bei Widersprüchen klicken Sie den Fall an und sehen die Personen nebeneinander. Ist etwas richtig, wählen Sie „Stimmt so“, dann erscheint es nicht mehr.</p>' +
     (S.meta.besitzer ? '<h3>Mail-Verteiler (Brevo)</h3><p>Unter „Mehr“ (nur für den Besitzer). „Brevo abgleichen“ vergleicht die Brevo-Liste mit den lebenden Mitgliedern mit E-Mail und zeigt vorher Bisher → Neu: wer neu hineinkommt, wessen Adresse oder Name sich ändert, wer herausgenommen wird. Herausnehmen heißt nur „aus der Liste“, der Kontakt bleibt in Brevo. Wer sich bei Brevo abgemeldet hat, wird nicht verändert.</p>' : '') +
     (S.meta.besitzer ? '<h3>Spalten und Formate</h3><p>Unter „Mehr“ (nur für den Besitzer der Tabelle). „Spalten jetzt prüfen“ zeigt für jede Spalte, ob die Werte als Zahl, Text oder Datum gespeichert sind. Der Inhalt bleibt gleich, nur die Art der Speicherung ändert sich. „Rückgängig“ stellt die alte Art wieder her.</p>' : '') +
     '<h3>Verlauf und Rückgängig</h3><p>Unter „Mehr“, „Verlauf und Rückgängig“ steht jede gespeicherte Änderung mit Datum und Namen. „Rückgängig …“ bereitet die Gegenänderung vor, Sie prüfen sie und speichern.</p>' +
