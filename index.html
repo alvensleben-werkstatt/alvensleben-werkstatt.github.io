@@ -2537,10 +2537,17 @@ function adresseKind(b, i, heute) {
       optionen: ziele.map(function (z) { return { text: 'Bei ' + wer(z) + ': ' + adrZeile(z.a), aenderungen: adrAenderungen(b, i, z.a) }; }) };
   }
   var z = ziele[0], ohne = lebend.filter(function (x) { return z.wer.indexOf(x) < 0 && hhEhepartner(b, x) !== z.wer[0]; });   /* verheiratete Eltern wohnen zusammen */
+  var kopfText = kopf + ', ' + (leer ? 'ohne Adresse' : 'andere Adresse als ' + (z.wer.length > 1 ? 'die Eltern' : wer(z)));
+  /* Ein Elternteil ohne Adresse oder nicht eingetragen: Das Kind kann auch dort wohnen. Dann nur Auswahl, nie gesammelt übernehmen. */
+  if (ohne.length || eltern.length < 2) {
+    var opt = [{ text: 'Bei ' + wer(z) + ': ' + adrZeile(z.a), aenderungen: adrAenderungen(b, i, z.a) }];
+    if (adrBrauchbar(eigen)) ohne.forEach(function (x) { opt.push({ text: 'Adresse des Kindes auch bei ' + nameVon(b, x) + ' eintragen: ' + adrZeile(eigen), aenderungen: adrAenderungen(b, x, eigen) }); });
+    return { eltern: eltern, text: kopfText, optionen: opt, sicher: false, hinweis: (ohne.length ? 'Bei ' + ohne.map(function (x) { return nameVon(b, x); }).join(' und ') + ' ist keine Adresse eingetragen.' : 'Nur ein Elternteil ist eingetragen.') +
+      (leer ? ' Bei wem wohnt das Kind?' : ' Beim Kind steht: ' + adrZeile(eigen) + '. Stimmt das, wählen Sie „Stimmt so“' + (opt.length > 1 ? ' oder die zweite Möglichkeit.' : '.')) };
+  }
   var hinweis = !leer ? 'Beim Kind steht eine andere Adresse. Ist sie die neuere, ändern Sie bitte stattdessen die Eltern.'
-    : ohne.length ? 'Bei ' + ohne.map(function (x) { return nameVon(b, x); }).join(' und ') + ' ist keine Adresse eingetragen. Bitte prüfen, bei wem das Kind wohnt.'
-    : eltern.length < 2 ? 'Nur ein Elternteil ist eingetragen. Bitte prüfen, bei wem das Kind wohnt.' : null;
-  return { eltern: eltern, text: kopf + ', ' + (leer ? 'ohne Adresse' : 'andere Adresse als ' + (z.wer.length > 1 ? 'die Eltern' : wer(z))), aenderungen: adrAenderungen(b, i, z.a), sicher: !hinweis, hinweis: hinweis };
+    : null;
+  return { eltern: eltern, text: kopfText, aenderungen: adrAenderungen(b, i, z.a), sicher: !hinweis, hinweis: hinweis };
 }
 
 /* Ehepaar: null oder {partner: Index, text, aenderungen | optionen, sicher, hinweis} */
@@ -5369,7 +5376,7 @@ function orteKarte(d){
 
 </script>
 <script>
-var VERSION = '1.53.0';
+var VERSION = '1.53.1';
 var S = { kopf: [], rows: [], b: null, meta: {}, auswahl: null, neu: false, edits: {}, entwurf: [], entwurfAnlass: '',
   filter: {}, limit: 200, tab: 'uebersicht', verlauf: {}, speichertGerade: false,
   ausnahmen: [], pruefung: null, jePerson: {}, regel: null, wahl: {}, detailLimit: 100, detailFilter: '', nurVorschlag: (function () { try { return localStorage.getItem('werkstatt-nur-vorschlag') === '1'; } catch (e) { return false; } })(),
