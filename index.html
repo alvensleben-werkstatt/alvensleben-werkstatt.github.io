@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
+<meta name="werkstatt-version" content="1.54.0">
 <base target="_top">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline' https://accounts.google.com/gsi/client;style-src 'unsafe-inline' https://accounts.google.com/gsi/style;img-src 'self' data:;manifest-src 'self';frame-src https://accounts.google.com/gsi/;connect-src https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/;form-action 'none';base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline' https://accounts.google.com/gsi/client;style-src 'unsafe-inline' https://accounts.google.com/gsi/style;img-src 'self' data:;manifest-src 'self';frame-src https://accounts.google.com/gsi/;connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/;form-action 'none';base-uri 'self'">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#24493D"><link rel="icon" href="symbol.png"><link rel="apple-touch-icon" href="symbol.png"><link rel="manifest" href="manifest.webmanifest">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -27,7 +28,11 @@ a{color:var(--gruen-link)}
 .knopf:disabled{opacity:.5;cursor:not-allowed}
 .knopf.klein{font-size:15px;min-height:38px;padding:6px 12px}
 header{background:var(--flaeche);border-bottom:1px solid var(--linie);display:flex;align-items:center;gap:8px 22px;padding:8px 20px;position:sticky;top:0;z-index:20}
-header .marke{font-weight:700;font-size:20px;color:var(--gruen-text)}
+header .marke{font-weight:700;font-size:20px;color:var(--gruen-text);background:none;border:0;padding:6px 0;cursor:pointer;white-space:nowrap}
+header .marke span{font-weight:400;font-size:14px;color:var(--leise);text-decoration:underline;margin-left:4px}
+#neueFassung .band{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.neuerungen h3{margin:18px 0 4px;font-size:17px}.neuerungen ul{margin:0;padding-left:20px}.neuerungen li{margin:4px 0}
+.kasten.neuheiten{margin-top:16px;padding:16px 18px}.neuheiten h2{margin:0;font-size:19px}.neuheiten .werkzeuge{margin-top:14px}
 header nav{display:flex;gap:4px;flex:1 1 auto}
 header nav button{position:relative;background:transparent;border:0;padding:11px 16px;border-radius:10px;font-size:17px;cursor:pointer}
 header nav button:hover{background:var(--hover)}
@@ -363,7 +368,7 @@ body.mitweg #zurListe{display:block}
 
 <header>
   <button id="zurListe" type="button">‹ Zurück</button>
-  <div class="marke">Werkstatt</div>
+  <button class="marke" id="marke" type="button" aria-label="Werkstatt, Version 1.54.0, was ist neu?">Werkstatt <span>1.54.0</span></button>
   <nav aria-label="Bereiche" id="hauptmenue">
     <button data-tab="uebersicht" class="an"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Start</span></button>
     <button data-tab="personen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.5 3.500-7 8-7s8 2.500 8 7"/></svg><span>Personen</span></button>
@@ -372,6 +377,7 @@ body.mitweg #zurListe{display:block}
   </nav>
   <button id="status" type="button" role="status" aria-live="polite"></button>
 </header>
+<div id="neueFassung" role="status"></div>
 <div id="baender"></div>
 
 <main>
@@ -469,6 +475,54 @@ body.mitweg #zurListe{display:block}
 <div id="anmeldung" role="dialog" aria-modal="true" aria-labelledby="anmeldeTitel" hidden></div>
 
 <script>
+/* Versionen der Werkstatt mit den Neuerungen, neueste zuerst. Steht in der Oberfläche unter „Was ist neu?“.
+ * Bei jeder neuen Version hier oben einen Eintrag ergänzen (test/neues.test.js prüft das).
+ * Kurze Sätze ohne Fachbegriffe. Die Seite ist öffentlich abrufbar: keine Namen, keine Zahlen aus den Stammdaten. */
+var NEUES = [
+  { version: '1.54.0', datum: '30.12.2026', punkte: [
+    'Die Version steht jetzt oben neben „Werkstatt“. Ein Klick darauf zeigt, was neu ist.',
+    'Die Werkstatt sieht selbst nach, ob es eine neuere Version gibt, und bietet „Jetzt aktualisieren“ an.',
+    'Nach einer Aktualisierung stehen die Neuerungen auf „Start“.'] },
+  { version: '1.53.1', datum: '30.12.2026', punkte: [
+    'Neu unter „Aufgaben“, „Adressen“: Kinder unter 18, bei denen die Adresse fehlt oder anders ist als bei den Eltern.',
+    'Ebenso Ehepaare, bei denen eine Adresse fehlt oder die beiden Adressen verschieden sind. Beides hat einen eigenen Filter.',
+    'Ändern Sie eine Adresse, fragt die Werkstatt, wer aus der Familie mit umzieht.'] },
+  { version: '1.52.0', datum: '29.12.2026', punkte: [
+    'Beim Aktualisieren der Seite bleiben Sie an derselben Stelle.'] },
+  { version: '1.51.1', datum: '29.12.2026', punkte: [
+    'Neuladen öffnet nicht mehr jedes Mal die Person, mit der Sie aus dem Familienportal gekommen sind.'] },
+  { version: '1.51.0', datum: '29.12.2026', punkte: [
+    'Bei Schreibweisen und Adressen lassen sich alle Fälle mit Vorschlag auf einmal auswählen.',
+    'Farben „Wie das Gerät“, „Hell“ oder „Dunkel“ unter „Mehr“.'] },
+  { version: '1.50.0', datum: '28.12.2026', punkte: [
+    'Je Feld eine Telefonnummer und eine E-Mail-Adresse. Fehlerhafte Nummern stehen unter „Aufgaben“, „Adressen“.',
+    'Vier Bereiche: Start, Personen, Aufgaben und Mehr.',
+    'Gespeichert wird im Hintergrund, Sie müssen nicht mehr warten.'] }
+];
+/* Vergleicht zwei Versionen: 1 = a ist neuer, -1 = b ist neuer, 0 = gleich oder nicht lesbar. */
+function versionVergleich(a, b) {
+  var m = /^(\d+)\.(\d+)\.(\d+)$/, x = m.exec(a), y = m.exec(b);
+  if (!x || !y) return 0;
+  for (var i = 1; i < 4; i++) if (+x[i] !== +y[i]) return +x[i] > +y[i] ? 1 : -1;
+  return 0;
+}
+/* Version aus dem Anfang der ausgelieferten Seite lesen. */
+function versionAusSeite(text) {
+  var m = /<meta name="werkstatt-version" content="(\d+\.\d+\.\d+)">/.exec(text);
+  return m ? m[1] : '';
+}
+/* laeuft = Version im Browser, seite = Version auf der Adresse ('' = nicht prüfbar), server = Version bei Google.
+ * neu: aktualisieren hilft. unterwegs: bei Google schon da, auf der Adresse noch nicht. */
+function versionStand(laeuft, seite, server) {
+  if (versionVergleich(seite, laeuft) > 0) return { art: 'neu', version: seite };
+  if (versionVergleich(server, laeuft) > 0) return { art: 'unterwegs', version: server };
+  return { art: seite ? 'aktuell' : 'offen', version: laeuft };
+}
+function neuesSeit(version) {
+  return NEUES.filter(function (x) { return versionVergleich(x.version, version) > 0; });
+}
+
+
 /* Stammdaten-Werkstatt – Typen und Datumswerte (gemeinsam für Server und Tests)
  *
  * Grundsatz (docs/APPSHEET_SCHUTZ.md, docs/INVENTUR.md): Jede Zelle wird im Typ
@@ -5376,7 +5430,7 @@ function orteKarte(d){
 
 </script>
 <script>
-var VERSION = '1.53.1';
+var VERSION = '1.54.0';
 var S = { kopf: [], rows: [], b: null, meta: {}, auswahl: null, neu: false, edits: {}, entwurf: [], entwurfAnlass: '',
   filter: {}, limit: 200, tab: 'uebersicht', verlauf: {}, speichertGerade: false,
   ausnahmen: [], pruefung: null, jePerson: {}, regel: null, wahl: {}, detailLimit: 100, detailFilter: '', nurVorschlag: (function () { try { return localStorage.getItem('werkstatt-nur-vorschlag') === '1'; } catch (e) { return false; } })(),
@@ -5644,6 +5698,7 @@ function laden(behalteAuswahlId, frisch) {
   });
 }
 function ersteSchritteEinmal() {
+  if (!speicher('werkstatt-erste-schritte')) neuesGesehen();   /* wer zum ersten Mal da ist, kennt keine alte Version */
   if (!speicher('werkstatt-erste-schritte') && !S.ersteGezeigt) { S.ersteGezeigt = true; ersteSchritte(); }
 }
 /* Geladene Daten in die Oberfläche übernehmen. Reihenfolge der Zeilen kann sich ändern, deshalb die Auswahl über die ID. */
@@ -5891,6 +5946,7 @@ function unterwegsHolen() {
   allesZeichnen();
 }
 function baender() {
+  versionZeigen();
   var h = '';
   if (!S.meta.darfSchreiben) h += '<div class="band rot">Sie können die Daten ansehen, aber nicht speichern. Bitte Joachim bitten, Sie als Bearbeiter der Tabelle und im Blattschutz einzutragen.</div>';
   if (/test/i.test(S.meta.tabelle || '')) h += '<div class="band warn">Testumgebung: Sie arbeiten in „' + esc(S.meta.tabelle) + '“, nicht im Original.</div>';
@@ -8255,6 +8311,7 @@ function zeichneUebersicht() {
   if (!S.b || !S.pruefung) return;
   var m = offeneMeldungen(), offen = ['w', 'e', 's', 'a', 'm', 'u', 'd'].filter(function (k) { return uebBand(k).n; }).slice(0, 3);
   var h = '';
+  h += neuesKarte();
   if (sicherungAlt()) h += '<div class="hinweise">Die letzte wöchentliche Sicherung ist länger als eine Woche her (' + esc(S.stand.letzteAuto.zeit) + '). Bitte Joachim Bescheid geben.</div>';
   h += '<div class="startkarten"><section class="kasten" id="startMeldungen"><h2>Neue Meldungen</h2>' +
     (m.length ? m.slice(0, 4).map(function (e) { return punkt('data-eing-start="' + e.zeile + '"', eingName(e), esc((e.neu ? 'Neue Person' : 'Änderung') + ' · ' + String(e.info.Zeitstempel).split(' ')[0] + (e.info.Antragsteller ? ' · von ' + e.info.Antragsteller : ''))); }).join('') +
@@ -8307,6 +8364,7 @@ function zeichneMehr() {
   function teil(id, titel, inhalt) { return '<div class="punktblock" id="' + id + '"><div class="titel">' + esc(titel) + '</div><div class="text">' + inhalt + '</div></div>'; }
   var gross = document.body.classList.contains('gross'), fw = farbenWahl();
   $('#mehr').innerHTML = '<h1>Mehr</h1>' +
+    '<h2>Version</h2><div class="punkteliste">' + punkt('data-version', 'Version ' + VERSION + ' vom ' + NEUES[0].datum, (SEITE ? '<span data-versionsstand>' + versionsText() + '</span><br>' : '') + 'Ansehen, was neu ist') + '</div>' +
     '<h2>Verlauf und Sicherung</h2><div class="punkteliste">' + punkt('data-geh="protokoll"', 'Verlauf und Rückgängig', 'Alles, was gespeichert wurde, und wie man es zurücknimmt') + teil('uebSicherung', 'Sicherungen', uebSicherungText()) + '</div>' +
     '<h2>Austausch</h2><div class="punkteliste">' + punkt('data-geh="import"', 'GEDCOM', 'Datei für Ahnenprogramme erstellen oder einlesen') + (besitzer ? teil('uebBrevo', 'Mail-Verteiler (Brevo)', uebBrevoText()) : '') + '</div>' +
     '<h2>Daten pflegen</h2><div class="punkteliste">' + punkt('data-vergleichen', 'Zwei Personen vergleichen', 'Wenn Sie eine Dublette vermuten, die nicht in der Liste steht') +
@@ -8317,7 +8375,7 @@ function zeichneMehr() {
       '<div class="punktblock"><div class="werkzeuge"><button class="knopf" id="schriftKnopf" aria-pressed="' + gross + '">' + (gross ? 'Normale Schrift' : 'Große Schrift') + '</button>' +
       '<button class="knopf" id="neuLaden">Neu laden</button>' + (SEITE ? '<button class="knopf" id="abmeldenKnopf">Abmelden</button>' : '') + '</div>' +
       '<div class="chips" id="farbenWahl" role="group" aria-label="Farben" style="margin-top:14px"><span>Farben:</span>' + [['auto', 'Wie das Gerät'], ['hell', 'Hell'], ['dunkel', 'Dunkel']].map(function (x) { return '<button class="chip' + (fw === x[0] ? ' an' : '') + '" data-farben="' + x[0] + '" aria-pressed="' + (fw === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-      '<p class="leise" id="geladenUm" style="margin:12px 0 0;font-size:14px">' + uebZahl(S.rows.filter(Boolean).length) + ' Personen · geladen um ' + esc(S.meta.geladen) + ' · Version ' + esc(VERSION) + (SEITE ? '<br>Angemeldet als ' + esc(S.meta.nutzer) + '. Die Stammdaten liegen auf diesem Gerät, damit die Werkstatt sofort da ist. „Abmelden“ löscht sie.' : '') + '</p></div></div>';
+      '<p class="leise" id="geladenUm" style="margin:12px 0 0;font-size:14px">' + uebZahl(S.rows.filter(Boolean).length) + ' Personen · geladen um ' + esc(S.meta.geladen) + (SEITE ? '<br>Angemeldet als ' + esc(S.meta.nutzer) + '. Die Stammdaten liegen auf diesem Gerät, damit die Werkstatt sofort da ist. „Abmelden“ löscht sie.' : '') + '</p></div></div>';
 }
 function uebSicherungText() {
   var st = S.stand;
@@ -8357,6 +8415,8 @@ function punktKlick(ev) {
   else if (b.id === 'abmeldenKnopf') abmelden();
   else if (b.hasAttribute('data-hilfe')) hilfe();
   else if (b.hasAttribute('data-erste-schritte')) ersteSchritte();
+  else if (b.hasAttribute('data-version')) versionDialog();
+  else if (b.hasAttribute('data-neues-ok')) { neuesGesehen(); zeichneUebersicht(); }
   else if (b.hasAttribute('data-ausnahmen')) ausnahmenZeigen();
   else if (b.hasAttribute('data-ueb-sichern')) { b.textContent = 'Wird angelegt …'; sicherungAnlegen(b); }
   else if (b.hasAttribute('data-start-rueck')) rueckgaengig(+a('data-start-rueck'));
@@ -8614,6 +8674,79 @@ $('#karte').addEventListener('click', function (ev) {
   rueckgaengig(+b.getAttribute('data-verlauf-rueck'));
 });
 
+/* ---------- Version und Neuerungen ----------
+   Auf der eigenen Adresse liest die Werkstatt den Anfang der ausgelieferten Seite und vergleicht deren Version mit der
+   laufenden. Ohne Zwischenspeicher und ohne Zusatz in der Adresse, damit genau das gefragt wird, was ein Neuladen bringt.
+   S.meta.version ist der Stand bei Google, er kann weiter sein als die Seite. */
+var FASSUNG = { seite: '', um: 0, laeuft: null };
+function versionPruefen(alter) {
+  if (!SEITE || FASSUNG.laeuft || Date.now() - FASSUNG.um < alter || typeof AbortController === 'undefined') return FASSUNG.laeuft || Promise.resolve();
+  var halt = new AbortController(), uhr = setTimeout(function () { halt.abort(); }, 15000);
+  FASSUNG.laeuft = fetch(location.pathname, { cache: 'no-store', credentials: 'omit', signal: halt.signal }).then(function (r) {
+    if (!r.ok || !r.body) throw new Error('nicht lesbar');
+    var leser = r.body.getReader(), dec = new TextDecoder(), text = '';
+    return (function weiter() {
+      return leser.read().then(function (x) {
+        if (x.value) text += dec.decode(x.value, { stream: true });
+        var v = versionAusSeite(text);
+        return v || x.done || text.length > 5000 ? v : weiter();
+      });
+    })();
+  }).catch(function () { return ''; }).then(function (v) {
+    clearTimeout(uhr); halt.abort();
+    FASSUNG.laeuft = null; FASSUNG.seite = v; if (v) FASSUNG.um = Date.now();
+    versionZeigen();
+  });
+  versionZeigen();
+  return FASSUNG.laeuft;
+}
+function versionsText() {
+  if (!SEITE) return '';
+  var st = versionStand(VERSION, FASSUNG.seite, S.meta && S.meta.version);
+  if (st.art === 'neu') return '<strong>Version ' + esc(st.version) + ' ist da.</strong> Bitte aktualisieren.';
+  if (st.art === 'unterwegs') return 'Version ' + esc(st.version) + ' ist fertig, aber hier noch nicht angekommen. Sie müssen nichts tun, die Werkstatt meldet sich.';
+  if (st.art === 'aktuell') return '✓ Das ist die neueste Version.';
+  return FASSUNG.laeuft ? 'Es wird nachgesehen, ob es eine neuere gibt …' : 'Ob es eine neuere gibt, lässt sich gerade nicht feststellen.';
+}
+function versionZeigen() {
+  var neu = SEITE && versionStand(VERSION, FASSUNG.seite, '').art === 'neu' ? FASSUNG.seite : '', el = $('#neueFassung');
+  if (el.getAttribute('data-v') !== neu) {
+    el.setAttribute('data-v', neu);
+    el.innerHTML = neu ? '<div class="band warn"><span><strong>Neue Version ' + esc(neu) + ' ist da.</strong> Sie arbeiten noch mit ' + esc(VERSION) + '.</span><button class="knopf haupt" type="button" data-aktualisieren>Jetzt aktualisieren</button></div>' : '';
+  }
+  $$('[data-versionsstand]').forEach(function (x) { x.innerHTML = versionsText(); });
+  $$('.fuss [data-aktualisieren]').forEach(function (x) { x.hidden = !neu; });
+}
+function aktualisieren() {
+  if (S.unterwegs.length) { meldung('Es wird noch gespeichert', '<p>Bitte warten Sie, bis oben „Alles gespeichert“ steht. Dann können Sie aktualisieren.</p>'); return; }
+  if (S.entwurf.length) { meldung('Noch nicht gespeichert', '<p>Unten stehen Änderungen, die noch nicht gespeichert sind. Bitte speichern oder verwerfen Sie diese zuerst.</p>'); return; }
+  verlassenOk().then(function (ok) { if (ok) { S.edits = {}; S.neu = false; eingabenLoeschen(); location.reload(); } });
+}
+$('#neueFassung').onclick = function (e) { if (e.target.closest('[data-aktualisieren]')) aktualisieren(); };
+function neuesListe(liste) {
+  return '<div class="neuerungen">' + liste.map(function (x) {
+    return '<h3>Version ' + esc(x.version) + ' <span class="leise" style="font-weight:400">vom ' + esc(x.datum) + '</span></h3><ul>' + x.punkte.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul>';
+  }).join('') + '</div>';
+}
+/* Zuletzt gesehene Version je Gerät. Wer noch keine gemerkt hat, kommt von 1.52.0. */
+function neuesGesehen() { speicher('werkstatt-version', VERSION); }
+function neuesKarte() {
+  var l = neuesSeit(speicher('werkstatt-version') || '1.52.0');
+  return l.length ? '<section class="kasten neuheiten" id="startNeues"><h2>Neu in der Werkstatt</h2>' + neuesListe(l) + '<div class="werkzeuge"><button class="knopf" data-neues-ok>Gelesen</button></div></section>' : '';
+}
+function versionDialog() {
+  var d = dialog('<div class="hilfe"><h2>Version ' + esc(VERSION) + '</h2>' + (SEITE ? '<p data-versionsstand>' + versionsText() + '</p>' : '') + neuesListe(NEUES) +
+    '</div><div class="fuss"><button class="knopf" data-aktualisieren hidden>Jetzt aktualisieren</button><button class="knopf haupt" data-ok>Schließen</button></div>');
+  $('[data-ok]', d.el).onclick = d.zu;
+  $('[data-aktualisieren]', d.el).onclick = function () { d.zu(); aktualisieren(); };
+  versionZeigen(); versionPruefen(60000);
+}
+$('#marke').onclick = versionDialog;
+/* Beim Öffnen, bei der Rückkehr und solange die Seite offen ist alle 15 Minuten nachsehen. */
+document.addEventListener('visibilitychange', function () { if (!document.hidden) versionPruefen(5 * 60000); });
+setInterval(function () { if (!document.hidden) versionPruefen(15 * 60000); }, 5 * 60000);
+versionPruefen(0);
+
 /* ---------- Erste Schritte ---------- */
 function ersteSchritte() {
   speicher('werkstatt-erste-schritte', '1');
@@ -8659,7 +8792,7 @@ function zeigeTab(name, fall) {
   if (S.tab === 'eingaenge') zeichneEingaenge();
   if (S.tab === 'import') zeichneImport();
   if (S.tab === 'aufgaben') zeichneAufgaben();
-  if (S.tab === 'mehr') { zeichneMehr(); uebStandLaden(); }
+  if (S.tab === 'mehr') { zeichneMehr(); uebStandLaden(); versionPruefen(60000); }
   if (S.tab === 'uebersicht') { zeichneUebersicht(); if (!S.stand) uebStandLaden(); }
   window.scrollTo(0, 0);
 }
@@ -8783,6 +8916,7 @@ function hilfe() {
     '<h3>GEDCOM</h3><p>Unter „Mehr“, „GEDCOM“ können Sie eine GEDCOM-Datei erstellen: für alle Personen, einen Stamm oder die Nachkommen oder Vorfahren einer Person. Unter „Startperson“ können Sie festlegen, wer beim Öffnen der Datei zuerst erscheint. Manche Programme übernehmen das nicht. Darunter sehen Sie, was in der Datei auffällt, und können sie herunterladen oder in Google Drive ablegen.</p><p>Zum Importieren wählen Sie dort eine .ged-Datei. In der Liste stehen alle Personen der Datei. Für jede legen Sie fest: neu anlegen, mit einer vorhandenen Person abgleichen oder weglassen. Angaben lassen sich vorher korrigieren. Eltern, Partner und Paare verknüpft die Werkstatt selbst. Mit „Übernehmen …“ sehen Sie alles noch einmal und speichern dann.</p>' +
     '<h3>Neue Meldungen</h3><p>Meldungen aus dem Familienportal, die noch nicht übernommen sind. Prüfen Sie Person und Haken. „Übernehmen“ speichert sofort und hakt die Meldung ab. Muss etwas im Mail-Verteiler Brevo nachgetragen werden, steht das darüber.</p>' +
     '<h3>Löschen</h3><p>„Person löschen …“ steht ganz unten in der Karte. Verweise anderer Personen auf sie werden geleert. Unter „Verlauf und Rückgängig“ lässt sich das zurücknehmen.</p>' +
+    '<h3>Version und Neuerungen</h3><p>Die Version steht oben neben „Werkstatt“ und unter „Mehr“. Ein Klick darauf zeigt, was neu ist. Gibt es eine neuere, steht oben „Jetzt aktualisieren“.</p>' +
     '<h3>Aufgaben</h3><p>Jedes Thema öffnet eine eigene Liste mit Suche. Bei Schreibweisen und Adressen steht der Vorschlag in der Zeile: „Alle sicheren auswählen“ oder „Alle mit Vorschlag auswählen“, dann „Ansehen und speichern“. Unter „Adressen“ stehen auch Kinder unter 18 und Ehepaare, bei denen eine andere Adresse steht als in der Familie. Ändern Sie eine Adresse in der Personenkarte oder aus einer Meldung, fragt die Werkstatt gleich, wer mit umzieht. Fehlende Sterbedaten tragen Sie direkt in der Liste ein. Bei Widersprüchen klicken Sie den Fall an und sehen die Personen nebeneinander. Ist etwas richtig, wählen Sie „Stimmt so“, dann erscheint es nicht mehr.</p>' +
     (S.meta.besitzer ? '<h3>Mail-Verteiler (Brevo)</h3><p>Unter „Mehr“ (nur für den Besitzer). „Brevo abgleichen“ vergleicht die Brevo-Liste mit den lebenden Mitgliedern mit E-Mail und zeigt vorher Bisher → Neu: wer neu hineinkommt, wessen Adresse oder Name sich ändert, wer herausgenommen wird. Herausnehmen heißt nur „aus der Liste“, der Kontakt bleibt in Brevo. Wer sich bei Brevo abgemeldet hat, wird nicht verändert.</p>' : '') +
     (S.meta.besitzer ? '<h3>Spalten und Formate</h3><p>Unter „Mehr“ (nur für den Besitzer der Tabelle). „Spalten jetzt prüfen“ zeigt für jede Spalte, ob die Werte als Zahl, Text oder Datum gespeichert sind. Der Inhalt bleibt gleich, nur die Art der Speicherung ändert sich. „Rückgängig“ stellt die alte Art wieder her.</p>' : '') +
