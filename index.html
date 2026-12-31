@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-<meta name="werkstatt-version" content="1.54.0">
+<meta name="werkstatt-version" content="1.55.0">
 <base target="_top">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline' https://accounts.google.com/gsi/client;style-src 'unsafe-inline' https://accounts.google.com/gsi/style;img-src 'self' data:;manifest-src 'self';frame-src https://accounts.google.com/gsi/;connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/;form-action 'none';base-uri 'self'">
@@ -368,7 +368,7 @@ body.mitweg #zurListe{display:block}
 
 <header>
   <button id="zurListe" type="button">‹ Zurück</button>
-  <button class="marke" id="marke" type="button" aria-label="Werkstatt, Version 1.54.0, was ist neu?">Werkstatt <span>1.54.0</span></button>
+  <button class="marke" id="marke" type="button" aria-label="Werkstatt, Version 1.55.0, was ist neu?">Werkstatt <span>1.55.0</span></button>
   <nav aria-label="Bereiche" id="hauptmenue">
     <button data-tab="uebersicht" class="an"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Start</span></button>
     <button data-tab="personen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.5 3.500-7 8-7s8 2.500 8 7"/></svg><span>Personen</span></button>
@@ -479,6 +479,10 @@ body.mitweg #zurListe{display:block}
  * Bei jeder neuen Version hier oben einen Eintrag ergänzen (test/neues.test.js prüft das).
  * Kurze Sätze ohne Fachbegriffe. Die Seite ist öffentlich abrufbar: keine Namen, keine Zahlen aus den Stammdaten. */
 var NEUES = [
+  { version: '1.55.0', datum: '31.12.2026', punkte: [
+    'Werkstatt und Familienportal prüfen Land und Postleitzahl jetzt nach derselben Liste.',
+    'Die Werkstatt kennt alle Länder der Welt, auch unter ihrem englischen Namen.',
+    'Ein Postfach („P.B.“, „P.O. Box“) gilt als vollständige Anschrift.'] },
   { version: '1.54.0', datum: '30.12.2026', punkte: [
     'Die Version steht jetzt oben neben „Werkstatt“. Ein Klick darauf zeigt, was neu ist.',
     'Die Werkstatt sieht selbst nach, ob es eine neuere Version gibt, und bietet „Jetzt aktualisieren“ an.',
@@ -1924,6 +1928,189 @@ function eheAlsZeile(b, e) {
 }
 
 
+/* ==== LAENDER-KERN ====
+ * Länder und Postleitzahlen, gemeinsam für die Stammdaten-Werkstatt und das Familienportal
+ * (Entscheidung Joachim, 31.12.2026): beide Seiten sollen eine Adresse gleich beurteilen.
+ * Gepflegt wird nur lib/laender.js der Werkstatt. „node tools/laender-ins-portal.js“ überträgt
+ * den Abschnitt ins Portal; dort nicht von Hand ändern.
+ */
+var LAENDER_KERN = (function () {
+  /* ISO-Kürzel, deutsche Kurzform, hinter „=“ der englische Name. */
+  var LISTE =
+    'AF Afghanistan|EG Ägypten=Egypt|AL Albanien=Albania|DZ Algerien=Algeria|AD Andorra|AO Angola|AG Antigua und Barbuda=Antigua and Barbuda' +
+    '|GQ Äquatorialguinea=Equatorial Guinea|AR Argentinien=Argentina|AM Armenien=Armenia|AZ Aserbaidschan=Azerbaijan|ET Äthiopien=Ethiopia' +
+    '|AU Australien=Australia|BS Bahamas|BH Bahrain|BD Bangladesch=Bangladesh|BB Barbados|BY Belarus|BE Belgien=Belgium|BZ Belize|BJ Benin|BM Bermuda' +
+    '|BT Bhutan|BO Bolivien=Bolivia|BA Bosnien und Herzegowina=Bosnia and Herzegovina|BW Botsuana=Botswana|BR Brasilien=Brazil|BN Brunei' +
+    '|BG Bulgarien=Bulgaria|BF Burkina Faso|BI Burundi|CL Chile|CN China|CR Costa Rica|DK Dänemark=Denmark|CD Demokratische Republik Kongo=Congo' +
+    '|DE Deutschland=Germany|DM Dominica|DO Dominikanische Republik=Dominican Republic|DJ Dschibuti=Djibouti|EC Ecuador|SV El Salvador' +
+    '|CI Elfenbeinküste=Ivory Coast|ER Eritrea|EE Estland=Estonia|SZ Eswatini|FJ Fidschi=Fiji|FI Finnland=Finland|FR Frankreich=France|GA Gabun=Gabon' +
+    '|GM Gambia|GE Georgien|GH Ghana|GD Grenada|GR Griechenland=Greece|GB Großbritannien=United Kingdom|GT Guatemala|GN Guinea|GW Guinea-Bissau|GY Guyana' +
+    '|HT Haiti|HN Honduras|HK Hongkong=Hong Kong|IN Indien=India|ID Indonesien=Indonesia|IQ Irak=Iraq|IR Iran|IE Irland=Ireland|IS Island=Iceland|IL Israel' +
+    '|IT Italien=Italy|JM Jamaika=Jamaica|JP Japan|YE Jemen=Yemen|JO Jordanien=Jordan|KH Kambodscha=Cambodia|CM Kamerun=Cameroon|CA Kanada=Canada' +
+    '|CV Kap Verde=Cape Verde|KZ Kasachstan=Kazakhstan|QA Katar=Qatar|KE Kenia=Kenya|KG Kirgisistan=Kyrgyzstan|KI Kiribati|CO Kolumbien=Colombia' +
+    '|KM Komoren=Comoros|XK Kosovo|HR Kroatien=Croatia|CU Kuba=Cuba|KW Kuwait|LA Laos|LS Lesotho|LV Lettland=Latvia|LB Libanon=Lebanon|LR Liberia' +
+    '|LY Libyen=Libya|LI Liechtenstein|LT Litauen=Lithuania|LU Luxemburg=Luxembourg|MG Madagaskar=Madagascar|MW Malawi|MY Malaysia|MV Malediven=Maldives' +
+    '|ML Mali|MT Malta|MA Marokko=Morocco|MH Marshallinseln=Marshall Islands|MR Mauretanien=Mauritania|MU Mauritius|MX Mexiko=Mexico' +
+    '|FM Mikronesien=Micronesia|MC Monaco|MN Mongolei=Mongolia|ME Montenegro|MZ Mosambik=Mozambique|MM Myanmar=Burma|NA Namibia|NR Nauru|NP Nepal' +
+    '|NZ Neuseeland=New Zealand|NI Nicaragua|NL Niederlande=Netherlands|NE Niger|NG Nigeria|KP Nordkorea=North Korea|MK Nordmazedonien=North Macedonia' +
+    '|NO Norwegen=Norway|OM Oman|AT Österreich=Austria|TL Osttimor=Timor-Leste|PK Pakistan|PS Palästina=Palestine|PW Palau|PA Panama' +
+    '|PG Papua-Neuguinea=Papua New Guinea|PY Paraguay|PE Peru|PH Philippinen=Philippines|PL Polen=Poland|PT Portugal|CG Republik Kongo=Republic of the Congo' +
+    '|MD Republik Moldau=Moldova|RW Ruanda=Rwanda|RO Rumänien=Romania|RU Russland=Russia|SB Salomonen=Solomon Islands|ZM Sambia=Zambia|WS Samoa' +
+    '|SM San Marino|ST São Tomé und Príncipe=São Tomé and Príncipe|SA Saudi-Arabien=Saudi Arabia|SE Schweden=Sweden|CH Schweiz=Switzerland|SN Senegal' +
+    '|RS Serbien=Serbia|SC Seychellen=Seychelles|SL Sierra Leone|ZW Simbabwe=Zimbabwe|SG Singapur=Singapore|SK Slowakei=Slovakia|SI Slowenien=Slovenia' +
+    '|SO Somalia|ES Spanien=Spain|LK Sri Lanka|KN St. Kitts und Nevis=St. Kitts and Nevis|LC St. Lucia' +
+    '|VC St. Vincent und die Grenadinen=St. Vincent and Grenadines|ZA Südafrika=South Africa|SD Sudan|KR Südkorea=South Korea|SS Südsudan=South Sudan' +
+    '|SR Suriname|SY Syrien=Syria|TJ Tadschikistan=Tajikistan|TW Taiwan|TZ Tansania=Tanzania|TH Thailand|TG Togo|TO Tonga' +
+    '|TT Trinidad und Tobago=Trinidad and Tobago|TD Tschad=Chad|CZ Tschechien=Czech Republic|TN Tunesien=Tunisia|TR Türkei=Turkey|TM Turkmenistan|TV Tuvalu' +
+    '|UG Uganda|UA Ukraine|HU Ungarn=Hungary|UY Uruguay|US USA=United States|UZ Usbekistan=Uzbekistan|VU Vanuatu|VA Vatikanstadt=Vatican City|VE Venezuela' +
+    '|AE Vereinigte Arabische Emirate=United Arab Emirates|VN Vietnam|CF Zentralafrikanische Republik=Central African Republic|CY Zypern=Cyprus';
+  /* Form der Postleitzahl. form: Prüfmuster der fertigen Schreibweise, bsp: Beispiel für Hinweise,
+     keine: im Alltag ohne Postleitzahl. Länder ohne Eintrag werden nicht geprüft. */
+  var FORMEN = {
+    'Deutschland': { form: /^\d{5}$/, bsp: '04229', kurz: ['D', 'DE'] },
+    'Österreich': { form: /^\d{4}$/, bsp: '1020', kurz: ['A', 'AT'] },
+    'Schweiz': { form: /^\d{4}$/, bsp: '6900', kurz: ['CH'] },
+    'Liechtenstein': { form: /^\d{4}$/, bsp: '9490', kurz: ['FL', 'LI'] },
+    'Luxemburg': { form: /^\d{4}$/, bsp: '5963', kurz: ['L', 'LU'] },
+    'Belgien': { form: /^\d{4}$/, bsp: '1000', kurz: ['B', 'BE'] },
+    'Niederlande': { form: /^\d{4} [A-Z]{2}$/, bsp: '2592 AT', kurz: ['NL'] },
+    'Frankreich': { form: /^\d{5}$/, bsp: '01550', kurz: ['F', 'FR'] },
+    'Italien': { form: /^\d{5}$/, bsp: '46019', kurz: ['I', 'IT'] },
+    'Spanien': { form: /^\d{5}$/, bsp: '28001', kurz: ['E', 'ES'] },
+    'Portugal': { form: /^\d{4}-\d{3}$/, bsp: '1100-148', kurz: ['P', 'PT'] },
+    'Dänemark': { form: /^\d{4}$/, bsp: '1050', kurz: ['DK'] },
+    'Norwegen': { form: /^\d{4}$/, bsp: '0150', kurz: ['N', 'NO'] },
+    'Schweden': { form: /^\d{3} \d{2}$/, bsp: '114 55', kurz: ['S', 'SE'] },
+    'Finnland': { form: /^\d{5}$/, bsp: '00100', kurz: ['FIN', 'FI'] },
+    'Polen': { form: /^\d{2}-\d{3}$/, bsp: '00-950', kurz: ['PL'] },
+    'Tschechien': { form: /^\d{3} \d{2}$/, bsp: '110 00', kurz: ['CZ'] },
+    'Ungarn': { form: /^\d{4}$/, bsp: '1051', kurz: ['H', 'HU'] },
+    'Griechenland': { form: /^\d{3} \d{2}$/, bsp: '105 57', kurz: ['GR'] },
+    'Großbritannien': { form: /^[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}$/, bsp: 'SW7 3NS', kurz: ['GB', 'UK'] },
+    'Irland': { form: /^[A-Z]\d[\dW] [A-Z\d]{4}$/, bsp: 'D02 X285', kurz: ['IRL', 'IE'] },
+    'USA': { form: /^\d{5}(-\d{4})?$/, bsp: '98043', kurz: ['US'] },
+    'Kanada': { form: /^[A-Z]\d[A-Z] \d[A-Z]\d$/, bsp: 'V1X 7G4', kurz: ['CA'] },
+    'Australien': { form: /^\d{4}$/, bsp: '4702', kurz: ['AU'] },
+    'Neuseeland': { form: /^\d{4}$/, bsp: '6011', kurz: ['NZ'] },
+    'Südafrika': { form: /^\d{4}$/, bsp: '8001', kurz: ['ZA'] },
+    'Argentinien': { form: /^(\d{4}|[A-Z]\d{4}[A-Z]{3})$/, bsp: '1667', kurz: ['AR'] },
+    'Brasilien': { form: /^\d{5}-\d{3}$/, bsp: '01310-100', kurz: ['BR'] },
+    'Thailand': { form: /^\d{5}$/, bsp: '83110', kurz: ['TH'] },
+    'Bermuda': { form: /^[A-Z]{2} \d{2}$/, bsp: 'HM 11', kurz: ['BM'] },
+    'Monaco': { form: /^980\d\d$/, bsp: '98000', kurz: ['MC'] },
+    'Singapur': { form: /^\d{6}$/, bsp: '018956' },
+    'Indien': { form: /^\d{6}$/, bsp: '110001' },
+    'China': { form: /^\d{6}$/, bsp: '100000' },
+    'Japan': { form: /^\d{3}-\d{4}$/, bsp: '100-0001' },
+    'Südkorea': { form: /^\d{5}$/, bsp: '04524' },
+    'Malaysia': { form: /^\d{5}$/, bsp: '50000' },
+    'Indonesien': { form: /^\d{5}$/, bsp: '10110' },
+    'Israel': { form: /^\d{7}$/, bsp: '9100000' },
+    'Türkei': { form: /^\d{5}$/, bsp: '34000' },
+    'Russland': { form: /^\d{6}$/, bsp: '101000' },
+    'Ukraine': { form: /^\d{5}$/, bsp: '01001' },
+    'Mexiko': { form: /^\d{5}$/, bsp: '06000' },
+    'Kroatien': { form: /^\d{5}$/, bsp: '10000' },
+    'Slowenien': { form: /^\d{4}$/, bsp: '1000' },
+    'Slowakei': { form: /^\d{3} \d{2}$/, bsp: '811 01' },
+    'Rumänien': { form: /^\d{6}$/, bsp: '010011' },
+    'Bulgarien': { form: /^\d{4}$/, bsp: '1000' },
+    'Estland': { form: /^\d{5}$/, bsp: '10111' },
+    'Zypern': { form: /^\d{4}$/, bsp: '1010' },
+    'Namibia': { keine: true }, 'Simbabwe': { keine: true }, 'Botsuana': { keine: true }, 'Angola': { keine: true }, 'Uganda': { keine: true },
+    'Hongkong': { keine: true }, 'Vereinigte Arabische Emirate': { keine: true }, 'Katar': { keine: true }, 'Bahamas': { keine: true }
+  };
+  /* Andere Schreibweisen (klein geschrieben) → deutsche Kurzform. „Georgia“ fehlt mit Absicht: das ist meist der Bundesstaat. */
+  var ALIAS = {
+    'usa - vereinigte staaten': 'USA', 'vereinigte staaten': 'USA', 'vereinigte staaten von amerika': 'USA', 'united states': 'USA',
+    'united states of america': 'USA', 'u.s.a.': 'USA', 'us': 'USA', 'amerika': 'USA',
+    'uk': 'Großbritannien', 'gb': 'Großbritannien', 'united kingdom': 'Großbritannien', 'vereinigtes königreich': 'Großbritannien',
+    'great britain': 'Großbritannien', 'england': 'Großbritannien', 'schottland': 'Großbritannien', 'scotland': 'Großbritannien',
+    'wales': 'Großbritannien', 'grossbritannien': 'Großbritannien',
+    'holland': 'Niederlande', 'nederland': 'Niederlande', 'the netherlands': 'Niederlande', 'netherlands': 'Niederlande',
+    'luxembourg': 'Luxemburg', 'lëtzebuerg': 'Luxemburg', 'suisse': 'Schweiz', 'svizzera': 'Schweiz', 'switzerland': 'Schweiz',
+    'austria': 'Österreich', 'oesterreich': 'Österreich', 'belgique': 'Belgien', 'belgië': 'Belgien', 'belgium': 'Belgien',
+    'france': 'Frankreich', 'italia': 'Italien', 'italy': 'Italien', 'españa': 'Spanien', 'espana': 'Spanien', 'spain': 'Spanien',
+    'denmark': 'Dänemark', 'danmark': 'Dänemark', 'daenemark': 'Dänemark', 'sweden': 'Schweden', 'sverige': 'Schweden',
+    'norway': 'Norwegen', 'norge': 'Norwegen', 'finland': 'Finnland', 'suomi': 'Finnland', 'poland': 'Polen', 'polska': 'Polen',
+    'czech republic': 'Tschechien', 'tschechische republik': 'Tschechien', 'hungary': 'Ungarn', 'greece': 'Griechenland',
+    'ireland': 'Irland', 'canada': 'Kanada', 'australia': 'Australien', 'new zealand': 'Neuseeland', 'south africa': 'Südafrika',
+    'suedafrika': 'Südafrika', 'argentina': 'Argentinien', 'brazil': 'Brasilien', 'brasil': 'Brasilien',
+    'germany': 'Deutschland', 'brd': 'Deutschland', 'bundesrepublik deutschland': 'Deutschland', 'deutschland (d)': 'Deutschland',
+    'südwestafrika': 'Namibia', 'de': 'Deutschland', 'nl': 'Niederlande', 
+    'northern ireland': 'Großbritannien', 'nordirland': 'Großbritannien', 'republik singapur': 'Singapur', 'republic of singapore': 'Singapur',
+    'vae': 'Vereinigte Arabische Emirate', 'uae': 'Vereinigte Arabische Emirate', 'dubai': 'Vereinigte Arabische Emirate', 'abu dhabi': 'Vereinigte Arabische Emirate',
+    'türkiye': 'Türkei', 'weißrussland': 'Belarus', 'méxico': 'Mexiko', 'perú': 'Peru', 'rsa': 'Südafrika'
+  };
+  var LAENDER = {}, ISO = {};
+  LISTE.split('|').forEach(function (z) {
+    var t = z.slice(3).split('='), n = t[0];
+    LAENDER[n] = FORMEN[n] || {};
+    ISO[n] = z.slice(0, 2);
+    ALIAS[n.toLowerCase()] = n;
+    if (t[1] && !ALIAS[t[1].toLowerCase()]) ALIAS[t[1].toLowerCase()] = n;
+  });
+  function text(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
+
+  /* Land → deutsche Kurzform; null, wenn unbekannt. */
+  function landNormal(v) {
+    var t = text(v);
+    if (!t) return '';
+    var k = t.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(ALIAS, k) ? ALIAS[k] : null;
+  }
+
+  /* Postleitzahl nach der Form des Landes. Rückgabe {plz, ok, sicher, hinweis}:
+     ok = passt (nach der Korrektur), sicher = Korrektur ohne Zweifel. */
+  function plzNormal(land, v) {
+    var roh = text(v), L = LAENDER[land];
+    if (!roh) return { plz: '', ok: true, sicher: true };
+    if (!L || !L.form) return { plz: roh, ok: true, sicher: true };
+    var p = roh.toUpperCase().replace(/\s+/g, ' ');
+    /* Länderkürzel davor („D-01067“, „L-5963“, „CH-6900“) */
+    var vor = /^([A-Z]{1,3})-\s?(\d.*)$/.exec(p);
+    if (vor && L.kurz && L.kurz.indexOf(vor[1]) >= 0) p = vor[2];
+    if (L.form.test(p)) return { plz: p, ok: true, sicher: true };
+    var kompakt = p.replace(/[\s-]/g, '');
+    var neu = p;
+    if (land === 'Niederlande' && /^\d{4}[A-Z]{2}$/.test(kompakt)) neu = kompakt.slice(0, 4) + ' ' + kompakt.slice(4);
+    else if (land === 'Großbritannien' && /^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(kompakt)) neu = kompakt.slice(0, -3) + ' ' + kompakt.slice(-3);
+    else if (land === 'Kanada' && kompakt.length === 6) {
+      var z = kompakt.split('').map(function (c, k) {
+        if (k % 2) return c === 'O' ? '0' : c === 'I' || c === 'L' ? '1' : c;
+        return c === '0' ? 'O' : c === '1' ? 'I' : c;
+      }).join('');
+      neu = z.slice(0, 3) + ' ' + z.slice(3);
+    }
+    else if (land === 'Bermuda' && /^[A-Z]{2}\d{2}$/.test(kompakt)) neu = kompakt.slice(0, 2) + ' ' + kompakt.slice(2);
+    else if (/^(Schweden|Tschechien|Slowakei|Griechenland)$/.test(land) && /^\d{5}$/.test(kompakt)) neu = kompakt.slice(0, 3) + ' ' + kompakt.slice(3);
+    else if (land === 'Polen' && /^\d{5}$/.test(kompakt)) neu = kompakt.slice(0, 2) + '-' + kompakt.slice(2);
+    else if (land === 'Brasilien' && /^\d{8}$/.test(kompakt)) neu = kompakt.slice(0, 5) + '-' + kompakt.slice(5);
+    else if (land === 'Japan' && /^\d{7}$/.test(kompakt)) neu = kompakt.slice(0, 3) + '-' + kompakt.slice(3);
+    else if (land === 'Portugal' && /^\d{7}$/.test(kompakt)) neu = kompakt.slice(0, 4) + '-' + kompakt.slice(4);
+    else if (land === 'Irland' && kompakt.length === 7) neu = kompakt.slice(0, 3) + ' ' + kompakt.slice(3);
+    else if (land === 'USA' && /^\d{9}$/.test(kompakt)) neu = kompakt.slice(0, 5) + '-' + kompakt.slice(5);
+    else if (land === 'USA' && /^\d{5}-\d{4}$/.test(p.replace(/\s/g, ''))) neu = p.replace(/\s/g, '');
+    else if (/^\d+$/.test(kompakt)) neu = kompakt;
+    if (L.form.test(neu)) return { plz: neu, ok: true, sicher: true };
+    /* Führende Null verloren (Zelle war eine Zahl): in Frankreich, Italien,
+       Spanien, Finnland sicher. In Deutschland nicht – vierstellig kann auch
+       eine Postleitzahl aus Österreich oder der Schweiz sein. */
+    if (/^\d+$/.test(kompakt) && L.form.test('0' + kompakt)) {
+      if (land === 'Deutschland') return { plz: roh, ok: false, sicher: false,
+        hinweis: 'In Deutschland hat die Postleitzahl fünf Ziffern. Fehlt vorn eine Null, oder liegt der Ort in Österreich oder der Schweiz?' };
+      return { plz: '0' + kompakt, ok: true, sicher: true, grund: 'führende Null ergänzt' };
+    }
+    if (land === 'Niederlande' && /^\d{4}$/.test(kompakt))
+      return { plz: roh, ok: false, sicher: false, hinweis: 'In den Niederlanden gehören zwei Buchstaben dazu, zum Beispiel „2592 AT“.' };
+    return { plz: roh, ok: false, sicher: false, hinweis: 'Passt nicht zur Form der Postleitzahl in ' + land + ' (zum Beispiel „' + L.bsp + '“).' };
+  }
+  return { LAENDER: LAENDER, ISO: ISO, landNormal: landNormal, plzNormal: plzNormal };
+})();
+/* ==== ENDE LAENDER-KERN ==== */
+var LAENDER = LAENDER_KERN.LAENDER, LAND_ISO = LAENDER_KERN.ISO, landNormal = LAENDER_KERN.landNormal, plzNormal = LAENDER_KERN.plzNormal;
+
+
 /* Stammdaten-Werkstatt – Wohnadressen (Gruppe „Adressen“ im Reiter Bereinigen)
  *
  * Reine Funktionen ohne Google, getestet mit Node. Entscheidungen (Joachim, 20.12.2026):
@@ -1936,65 +2123,10 @@ function eheAlsZeile(b, e) {
  *
  * adresseNormal(a) bekommt {strasse, land, plz, ort} und liefert, wie die Adresse
  * einheitlich aussähe, mit Gründen, Hinweisen und ob der Vorschlag sicher ist.
+ *
+ * Länder und Postleitzahlen stehen in lib/laender.js, gemeinsam mit dem Familienportal.
  */
 
-/* Land → Form der Postleitzahl. form: Prüfmuster der fertigen Schreibweise,
-   bsp: Beispiel für Hinweise, keine: im Alltag ohne Postleitzahl. */
-var LAENDER = {
-  'Deutschland': { form: /^\d{5}$/, bsp: '04229', kurz: ['D', 'DE'] },
-  'Österreich': { form: /^\d{4}$/, bsp: '1020', kurz: ['A', 'AT'] },
-  'Schweiz': { form: /^\d{4}$/, bsp: '6900', kurz: ['CH'] },
-  'Liechtenstein': { form: /^\d{4}$/, bsp: '9490', kurz: ['FL', 'LI'] },
-  'Luxemburg': { form: /^\d{4}$/, bsp: '5963', kurz: ['L', 'LU'] },
-  'Belgien': { form: /^\d{4}$/, bsp: '1000', kurz: ['B', 'BE'] },
-  'Niederlande': { form: /^\d{4} [A-Z]{2}$/, bsp: '2592 AT', kurz: ['NL'] },
-  'Frankreich': { form: /^\d{5}$/, bsp: '01550', kurz: ['F', 'FR'] },
-  'Italien': { form: /^\d{5}$/, bsp: '46019', kurz: ['I', 'IT'] },
-  'Spanien': { form: /^\d{5}$/, bsp: '28001', kurz: ['E', 'ES'] },
-  'Portugal': { form: /^\d{4}-\d{3}$/, bsp: '1100-148', kurz: ['P', 'PT'] },
-  'Dänemark': { form: /^\d{4}$/, bsp: '1050', kurz: ['DK'] },
-  'Norwegen': { form: /^\d{4}$/, bsp: '0150', kurz: ['N', 'NO'] },
-  'Schweden': { form: /^\d{3} \d{2}$/, bsp: '114 55', kurz: ['S', 'SE'] },
-  'Finnland': { form: /^\d{5}$/, bsp: '00100', kurz: ['FIN', 'FI'] },
-  'Polen': { form: /^\d{2}-\d{3}$/, bsp: '00-950', kurz: ['PL'] },
-  'Tschechien': { form: /^\d{3} \d{2}$/, bsp: '110 00', kurz: ['CZ'] },
-  'Ungarn': { form: /^\d{4}$/, bsp: '1051', kurz: ['H', 'HU'] },
-  'Griechenland': { form: /^\d{3} \d{2}$/, bsp: '105 57', kurz: ['GR'] },
-  'Großbritannien': { form: /^[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}$/, bsp: 'SW7 3NS', kurz: ['GB', 'UK'] },
-  'Irland': { form: /^[A-Z]\d[\dW] [A-Z\d]{4}$/, bsp: 'D02 X285', kurz: ['IRL', 'IE'] },
-  'USA': { form: /^\d{5}(-\d{4})?$/, bsp: '98043', kurz: ['US'] },
-  'Kanada': { form: /^[A-Z]\d[A-Z] \d[A-Z]\d$/, bsp: 'V1X 7G4', kurz: ['CA'] },
-  'Australien': { form: /^\d{4}$/, bsp: '4702', kurz: ['AU'] },
-  'Neuseeland': { form: /^\d{4}$/, bsp: '6011', kurz: ['NZ'] },
-  'Südafrika': { form: /^\d{4}$/, bsp: '8001', kurz: ['ZA'] },
-  'Argentinien': { form: /^(\d{4}|[A-Z]\d{4}[A-Z]{3})$/, bsp: '1667', kurz: ['AR'] },
-  'Brasilien': { form: /^\d{5}-\d{3}$/, bsp: '01310-100', kurz: ['BR'] },
-  'Thailand': { form: /^\d{5}$/, bsp: '83110', kurz: ['TH'] },
-  'Bermuda': { form: /^[A-Z]{2} \d{2}$/, bsp: 'HM 11', kurz: ['BM'] },
-  'Monaco': { form: /^980\d\d$/, bsp: '98000', kurz: ['MC'] },
-  'Namibia': { keine: true },
-  'Chile': {}, 'Mexiko': {}, 'Israel': {}, 'Japan': {}, 'China': {}, 'Russland': {}, 'Kenia': {}, 'Simbabwe': {}, 'Türkei': {}
-};
-
-/* Andere Schreibweisen der Länder (klein geschrieben) → deutsche Kurzform. */
-var LAND_ALIAS = {
-  'usa - vereinigte staaten': 'USA', 'vereinigte staaten': 'USA', 'vereinigte staaten von amerika': 'USA', 'united states': 'USA',
-  'united states of america': 'USA', 'u.s.a.': 'USA', 'us': 'USA', 'amerika': 'USA',
-  'uk': 'Großbritannien', 'gb': 'Großbritannien', 'united kingdom': 'Großbritannien', 'vereinigtes königreich': 'Großbritannien',
-  'great britain': 'Großbritannien', 'england': 'Großbritannien', 'schottland': 'Großbritannien', 'scotland': 'Großbritannien',
-  'wales': 'Großbritannien', 'grossbritannien': 'Großbritannien',
-  'holland': 'Niederlande', 'nederland': 'Niederlande', 'the netherlands': 'Niederlande', 'netherlands': 'Niederlande',
-  'luxembourg': 'Luxemburg', 'lëtzebuerg': 'Luxemburg', 'suisse': 'Schweiz', 'svizzera': 'Schweiz', 'switzerland': 'Schweiz',
-  'austria': 'Österreich', 'oesterreich': 'Österreich', 'belgique': 'Belgien', 'belgië': 'Belgien', 'belgium': 'Belgien',
-  'france': 'Frankreich', 'italia': 'Italien', 'italy': 'Italien', 'españa': 'Spanien', 'espana': 'Spanien', 'spain': 'Spanien',
-  'denmark': 'Dänemark', 'danmark': 'Dänemark', 'daenemark': 'Dänemark', 'sweden': 'Schweden', 'sverige': 'Schweden',
-  'norway': 'Norwegen', 'norge': 'Norwegen', 'finland': 'Finnland', 'suomi': 'Finnland', 'poland': 'Polen', 'polska': 'Polen',
-  'czech republic': 'Tschechien', 'tschechische republik': 'Tschechien', 'hungary': 'Ungarn', 'greece': 'Griechenland',
-  'ireland': 'Irland', 'canada': 'Kanada', 'australia': 'Australien', 'new zealand': 'Neuseeland', 'south africa': 'Südafrika',
-  'suedafrika': 'Südafrika', 'argentina': 'Argentinien', 'brazil': 'Brasilien', 'brasil': 'Brasilien',
-  'germany': 'Deutschland', 'brd': 'Deutschland', 'bundesrepublik deutschland': 'Deutschland', 'deutschland (d)': 'Deutschland',
-  'südwestafrika': 'Namibia', 'thailand': 'Thailand', 'liechtenstein': 'Liechtenstein', 'monaco': 'Monaco'
-};
 
 /* Bundesstaaten und Provinzen: Name oder Kürzel (klein, ohne Punkte) → Kürzel. */
 var REGIONEN = { USA: {}, Kanada: {}, Australien: {} };
@@ -2032,60 +2164,6 @@ var EXONYME = {
 };
 
 function adrText(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
-
-/* Land → deutsche Kurzform; null, wenn unbekannt. */
-function landNormal(v) {
-  var t = adrText(v);
-  if (!t) return '';
-  if (LAENDER[t]) return t;
-  var k = t.toLowerCase();
-  if (LAND_ALIAS[k]) return LAND_ALIAS[k];
-  for (var n in LAENDER) if (n.toLowerCase() === k) return n;
-  return null;
-}
-
-/* Postleitzahl nach der Form des Landes. Rückgabe {plz, ok, sicher, hinweis}:
-   ok = passt (nach der Korrektur), sicher = Korrektur ohne Zweifel. */
-function plzNormal(land, v) {
-  var roh = adrText(v), L = LAENDER[land];
-  if (!roh) return { plz: '', ok: true, sicher: true };
-  if (!L || !L.form) return { plz: roh, ok: true, sicher: true };
-  var p = roh.toUpperCase().replace(/\s+/g, ' ');
-  /* Länderkürzel davor („D-01067“, „L-5963“, „CH-6900“) */
-  var vor = /^([A-Z]{1,3})-\s?(\d.*)$/.exec(p);
-  if (vor && L.kurz && L.kurz.indexOf(vor[1]) >= 0) p = vor[2];
-  var kompakt = p.replace(/[\s-]/g, '');
-  var neu = p;
-  if (land === 'Niederlande' && /^\d{4}[A-Z]{2}$/.test(kompakt)) neu = kompakt.slice(0, 4) + ' ' + kompakt.slice(4);
-  else if (land === 'Großbritannien' && /^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(kompakt)) neu = kompakt.slice(0, -3) + ' ' + kompakt.slice(-3);
-  else if (land === 'Kanada' && kompakt.length === 6) {
-    var z = kompakt.split('').map(function (c, k) {
-      if (k % 2) return c === 'O' ? '0' : c === 'I' || c === 'L' ? '1' : c;
-      return c === '0' ? 'O' : c === '1' ? 'I' : c;
-    }).join('');
-    neu = z.slice(0, 3) + ' ' + z.slice(3);
-  }
-  else if (land === 'Bermuda' && /^[A-Z]{2}\d{2}$/.test(kompakt)) neu = kompakt.slice(0, 2) + ' ' + kompakt.slice(2);
-  else if (/^(Schweden|Tschechien|Griechenland)$/.test(land) && /^\d{5}$/.test(kompakt)) neu = kompakt.slice(0, 3) + ' ' + kompakt.slice(3);
-  else if (land === 'Polen' && /^\d{5}$/.test(kompakt)) neu = kompakt.slice(0, 2) + '-' + kompakt.slice(2);
-  else if (land === 'Portugal' && /^\d{7}$/.test(kompakt)) neu = kompakt.slice(0, 4) + '-' + kompakt.slice(4);
-  else if (land === 'Irland' && kompakt.length === 7) neu = kompakt.slice(0, 3) + ' ' + kompakt.slice(3);
-  else if (land === 'USA' && /^\d{9}$/.test(kompakt)) neu = kompakt.slice(0, 5) + '-' + kompakt.slice(5);
-  else if (land === 'USA' && /^\d{5}-\d{4}$/.test(p.replace(/\s/g, ''))) neu = p.replace(/\s/g, '');
-  else if (/^\d+$/.test(kompakt)) neu = kompakt;
-  if (L.form.test(neu)) return { plz: neu, ok: true, sicher: true };
-  /* Führende Null verloren (Zelle war eine Zahl): in Frankreich, Italien,
-     Spanien, Finnland sicher. In Deutschland nicht – vierstellig kann auch
-     eine Postleitzahl aus Österreich oder der Schweiz sein. */
-  if (/^\d+$/.test(kompakt) && L.form.test('0' + kompakt)) {
-    if (land === 'Deutschland') return { plz: roh, ok: false, sicher: false,
-      hinweis: 'In Deutschland hat die Postleitzahl fünf Ziffern. Fehlt vorn eine Null, oder liegt der Ort in Österreich oder der Schweiz?' };
-    return { plz: '0' + kompakt, ok: true, sicher: true, grund: 'führende Null ergänzt' };
-  }
-  if (land === 'Niederlande' && /^\d{4}$/.test(kompakt))
-    return { plz: roh, ok: false, sicher: false, hinweis: 'In den Niederlanden gehören zwei Buchstaben dazu, zum Beispiel „2592 AT“.' };
-  return { plz: roh, ok: false, sicher: false, hinweis: 'Passt nicht zur Form der Postleitzahl in ' + land + ' (zum Beispiel „' + L.bsp + '“).' };
-}
 
 /* Muster für eine Postleitzahl am Anfang bzw. Ende des Ortsfelds, je Land. */
 function plzMuster(land) {
@@ -2136,7 +2214,7 @@ function adresseNormal(a) {
     if (l2 && (l2 === land || !land)) {
       ort = hinten[1]; gruende.push('Land aus dem Ort entfernt');
       if (!land) { land = l2; gruende.push('Land ergänzt'); sicher = false; }
-    } else if (l2 && land && !landUnbekannt) {
+    } else if (l2 && land && !landUnbekannt && !(REGIONEN[land] && REGIONEN[land][hinten[2].toLowerCase()])) {
       hinweise.push('Im Ort steht „' + hinten[2] + '“, als Land aber „' + land + '“.');
     }
   }
@@ -2208,6 +2286,9 @@ function adresseNormal(a) {
   return { land: land || '', plz: plz, ort: ort, gruende: gruende, sicher: sicher, hinweise: hinweise, landUnbekannt: landUnbekannt };
 }
 
+/* Postfach mit Nummer: „Postfach 12“, „P.B. 12“, „P.O. Box 12“, „Private Bag 12“, „Case postale 12“ */
+var POSTFACH = /(^|[\s,])(postfach|p\.?\s?b\.?|p\.?\s?o\.?\s?box|private bag|case postale)\s*\d/i;
+
 /* Was fehlt an einer Adresse? Nur, wenn überhaupt etwas eingetragen ist. */
 function adresseLuecken(a) {
   var s = adrText(a.strasse), land = adrText(a.land), plz = adrText(a.plz), ort = adrText(a.ort);
@@ -2215,6 +2296,7 @@ function adresseLuecken(a) {
   if (!s && !plz && !ort) return [];   /* nur ein Land – das ist keine Adresse */
   var fehlt = [];
   if (!s) fehlt.push('Straße');
+  else if (POSTFACH.test(s)) { /* Postfach genügt, in Namibia ist es die übliche Anschrift */ }
   else if (/unbekannt/i.test(s) || s.replace(/[^A-Za-zÀ-ÿ]/g, '').length < 3) fehlt.push('Straße (nur „' + s + '“)');
   var L = LAENDER[landNormal(land) || ''];
   if (!plz && !(L && L.keine)) fehlt.push('Postleitzahl');
@@ -2229,12 +2311,6 @@ function adresseLuecken(a) {
    ändert sich ein Feld, entsteht ein neuer Schlüssel. Gefragt wird mit Straße und
    Hausnummer (Entscheidung Joachim), ohne Namen. Ein Ergebnis e:
    {s: 'gefunden'|'ungenau'|'nicht gefunden', f: Anschrift, st: Straße, nr, plz, ort, iso, g: 'haus'|'strasse'|'ort'|'grob'} */
-var LAND_ISO = { 'Deutschland': 'DE', 'Österreich': 'AT', 'Schweiz': 'CH', 'Liechtenstein': 'LI', 'Luxemburg': 'LU', 'Belgien': 'BE',
-  'Niederlande': 'NL', 'Frankreich': 'FR', 'Italien': 'IT', 'Spanien': 'ES', 'Portugal': 'PT', 'Dänemark': 'DK', 'Norwegen': 'NO',
-  'Schweden': 'SE', 'Finnland': 'FI', 'Polen': 'PL', 'Tschechien': 'CZ', 'Ungarn': 'HU', 'Griechenland': 'GR', 'Großbritannien': 'GB',
-  'Irland': 'IE', 'USA': 'US', 'Kanada': 'CA', 'Australien': 'AU', 'Neuseeland': 'NZ', 'Südafrika': 'ZA', 'Argentinien': 'AR',
-  'Brasilien': 'BR', 'Thailand': 'TH', 'Bermuda': 'BM', 'Monaco': 'MC', 'Namibia': 'NA', 'Chile': 'CL', 'Mexiko': 'MX', 'Israel': 'IL',
-  'Japan': 'JP', 'China': 'CN', 'Russland': 'RU', 'Kenia': 'KE', 'Simbabwe': 'ZW', 'Türkei': 'TR' };
 function landVonIso(iso) { for (var n in LAND_ISO) if (LAND_ISO[n] === iso) return n; return iso; }
 
 function adresseSchluessel(a) {
@@ -4220,6 +4296,7 @@ function eingaengeLesen(daten) {
         var nv = f === 'Land' ? an.land : f === 'PLZ' ? an.plz : an.ort;
         if (nv) e.werte[f] = nv; else delete e.werte[f];
       });
+      if (an.landUnbekannt) an.hinweise.push('Das Land „' + an.land + '“ kennt die Werkstatt nicht. Ist es richtig geschrieben?');
       if (an.hinweise.length) e.adresseHinweise = an.hinweise;
     }
     var art = e.info.Art || '';
@@ -5430,7 +5507,7 @@ function orteKarte(d){
 
 </script>
 <script>
-var VERSION = '1.54.0';
+var VERSION = '1.55.0';
 var S = { kopf: [], rows: [], b: null, meta: {}, auswahl: null, neu: false, edits: {}, entwurf: [], entwurfAnlass: '',
   filter: {}, limit: 200, tab: 'uebersicht', verlauf: {}, speichertGerade: false,
   ausnahmen: [], pruefung: null, jePerson: {}, regel: null, wahl: {}, detailLimit: 100, detailFilter: '', nurVorschlag: (function () { try { return localStorage.getItem('werkstatt-nur-vorschlag') === '1'; } catch (e) { return false; } })(),
