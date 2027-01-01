@@ -9,7 +9,7 @@
  "theme_color": "#24493D",
  "icons": [
   {
-   "src": "symbol.png",
+   "src": "symbol.png?v=2",
    "sizes": "256x256",
    "type": "image/png"
   }
